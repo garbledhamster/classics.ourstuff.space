@@ -1,5 +1,43 @@
 """Find conservative cuts between consecutive human-read tracks."""
 import re
+import unicodedata
+
+WORD = re.compile(r"[^\W_]+(?:['’][^\W_]+)*")
+
+
+def prefix_edit_cost(text, spoken):
+    """Compare text with the spoken words next to a known identical phrase."""
+    previous = list(range(len(spoken) + 1))
+    for index, word in enumerate(text, 1):
+        current = [index]
+        for column, heard in enumerate(spoken, 1):
+            current.append(min(previous[column] + 1, current[column - 1] + 1,
+                               previous[column - 1] + int(word != heard)))
+        previous = current
+    return min(previous)
+
+
+def spoken_join(gap, left, right):
+    words = list(WORD.finditer(gap))
+    normalized = [
+        "".join(c for c in unicodedata.normalize("NFKD", word.group()) if not unicodedata.combining(c))
+        .casefold().replace("'", "").replace("’", "")
+        for word in words
+    ]
+    candidates = []
+    for index in range(3, len(words) - 2):
+        before = prefix_edit_cost(normalized[:index], left)
+        after = prefix_edit_cost(normalized[index:][::-1], right[::-1])
+        candidates.append((before + after, index, before, after))
+    if not candidates:
+        return None
+    candidates.sort()
+    cost, cut, before, after = candidates[0]
+    if len(candidates) > 1 and cost == candidates[1][0]:
+        return None
+    if before > min(3, (cut - 1) // 2) or after > min(3, (len(words) - cut - 1) // 2):
+        return None
+    return words[cut].start()
 
 
 def evidence_edge(body, entry):
@@ -20,6 +58,10 @@ def infer_join(body, last, first):
     if not re.search(r"\w", gap):
         # Keep the original punctuation in the preceding track.
         return next_start
+    if last.get("tailTokens") and first.get("headTokens"):
+        offset = spoken_join(gap, last["tailTokens"], first["headTokens"])
+        if offset is not None:
+            return previous_end + offset
     paragraph_starts = [previous_end + marker.end()
                         for marker in re.finditer(r"\n[^\S\n]*\n\s*(?=\S|$)", gap)]
     return paragraph_starts[0] if len(paragraph_starts) == 1 else None

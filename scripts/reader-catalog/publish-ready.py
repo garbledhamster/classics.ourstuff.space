@@ -14,6 +14,7 @@ from publish import publish, publishing_plan, run
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = "blackbox-codex:/home/ouradmin/classics-reader-catalog/exports-auto"
 LIVE = "https://classics.ourstuff.space/"
+AGENT = "The Classics public release verifier (classics.ourstuff.space)"
 
 
 def verify_live(changes):
@@ -23,7 +24,8 @@ def verify_live(changes):
         for path, expected in list(remaining.items()):
             version = sha256(expected).hexdigest()[:16]
             try:
-                req = Request(LIVE + path.as_posix() + f"?verify={version}", headers={"Cache-Control": "no-cache"})
+                req = Request(LIVE + path.as_posix() + f"?verify={version}",
+                              headers={"User-Agent": AGENT, "Cache-Control": "no-cache"})
                 with urlopen(req, timeout=12) as response:
                     actual = response.read(len(expected) + 1)
             except (OSError, URLError):

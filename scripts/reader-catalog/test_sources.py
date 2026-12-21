@@ -42,6 +42,17 @@ class GutenbergIdentityTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             infer_join(exact, last, {**first, "sourceOffset": 12})
 
+    def test_resolves_midparagraph_join_with_minor_transcript_errors(self):
+        from auto_boundaries import infer_join
+        early = "then I will tell you my difficulty, and"
+        late = "that you have the same feeling"
+        body = early + " Cebes will tell you his. I feel myself, (and I daresay " + late
+        last = {"sourceOffset": 0, "sourcePhrase": early,
+                "tailTokens": ["sabis", "will", "tell", "you", "his", "end", "of", "part", "four"]}
+        first = {"sourceOffset": body.index(late), "sourcePhrase": late,
+                 "headTokens": ["part", "five", "i", "feel", "myself", "and", "i", "dare", "say"]}
+        self.assertEqual(infer_join(body, last, first), body.index("I feel myself"))
+
     def test_grows_only_the_contiguous_prefix_and_keeps_checked_anchors(self):
         self.assertIsNotNone(find_spec("auto_boundaries"), "Automatic prefix processing is unavailable")
         from auto_boundaries import verified_prefix

@@ -86,6 +86,10 @@ def boundary_evidence(body, playlist, root, edition):
                 "seconds":round(spoken[sp][1],3), "sourceOffset":start, "sourcePhrase":body[start:end],
                 "sourceContext":body[max(0,start-90):min(len(body),end+90)],
             }
+            if label == "first":
+                row[label]["headTokens"] = spoken_terms[max(0, sp - 30):sp]
+            else:
+                row[label]["tailTokens"] = spoken_terms[sp + width:sp + width + 30]
         rows.append(row)
     return rows
 

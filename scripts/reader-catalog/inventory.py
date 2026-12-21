@@ -8,13 +8,17 @@ import unicodedata
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 
-from sources import API, MIRROR, fetch, read, save
+from sources import API, MIRROR, fetch, gutenberg_id, read, save
 
 
 def normalize(value):
     expanded = unicodedata.normalize("NFKD", value or "")
     return " ".join("".join(c if c.isalnum() else " " for c in expanded
                             if not unicodedata.combining(c)).lower().split())
+
+
+def normalize_title(value):
+    return re.sub(r"^(?:the|an|a) ", "", normalize(value))
 
 
 def catalogue(root, refresh):
@@ -45,7 +49,7 @@ def catalogue(root, refresh):
         with pg_file.open(encoding="utf-8-sig", newline="") as stream:
             for row in csv.DictReader(stream):
                 if row.get("Language") == "en" and row.get("Type") == "Text":
-                    pg.setdefault(normalize(row["Title"]), []).append({
+                    pg.setdefault(normalize_title(row["Title"]), []).append({
                         "id": row["Text#"], "title": row["Title"], "authors": row["Authors"]})
     lv = {}
     lv_by_ebook = {}
@@ -53,7 +57,7 @@ def catalogue(root, refresh):
         for row in read(path).get("books", []):
             if row.get("language") == "English":
                 title = re.sub(r"\s*\((?:version|dramatic reading)\b.*\)\s*$", "", row["title"], flags=re.I)
-                lv.setdefault(normalize(title), []).append(row)
+                lv.setdefault(normalize_title(title), []).append(row)
                 source_id = ebook_id(row.get("url_text_source"))
                 if source_id:
                     lv_by_ebook.setdefault(source_id, []).append(row)
@@ -61,8 +65,7 @@ def catalogue(root, refresh):
 
 
 def ebook_id(url):
-    match = re.search(r"gutenberg\.org/(?:ebooks|etext)/(\d+)(?:$|[/?#])", url or "")
-    return match[1] if match else None
+    return gutenberg_id(url)
 
 
 def catalog_inventory(repo, root, refresh):
@@ -80,18 +83,23 @@ def catalog_inventory(repo, root, refresh):
             for entry in reading["works"]:
                 author, title = reading["author"], entry["title"]
                 key = normalize(author), normalize(title)
+                candidates = normalize_title(title)
                 row = works.setdefault(key, {
                     "author": author, "title": title, "assignments": [],
-                    "gutenberg_link": links.get(key), "gutenberg_candidates": pg.get(key[1], []),
-                    "librivox_candidates": lv.get(key[1], []),
+                    "gutenberg_link": links.get(key), "gutenberg_candidates": pg.get(candidates, []),
+                    "librivox_candidates": lv.get(candidates, []),
                 })
                 row["assignments"].append({
                     "year": year["year"], "order": reading["order"], "selection": entry.get("selection") or "",
                 })
     result = list(works.values())
     for row in result:
+        row["recordings_citing_gutenberg"] = [
+            {"recording": record["id"], "ebook": identifier}
+            for record in row["librivox_candidates"] if (identifier := ebook_id(record.get("url_text_source")))
+        ]
         row["state"] = "needs-edition-review" if row["librivox_candidates"] and (
-            row["gutenberg_link"] or row["gutenberg_candidates"]) else "needs-source-discovery"
+            row["gutenberg_link"] or row["gutenberg_candidates"] or row["recordings_citing_gutenberg"]) else "needs-source-discovery"
         book_id = row["gutenberg_link"]
         row["recording_of_linked_edition"] = [
             record["id"] for record in row["librivox_candidates"]
@@ -105,7 +113,7 @@ def catalog_inventory(repo, root, refresh):
         ]
     save(root / "inventory.json", result)
     print(f"{len(result)} distinct works and {sum(len(x['assignments']) for x in result)} assignments indexed.")
-    print(f"{sum(x['state']=='needs-edition-review' for x in result)} works have exact-title candidates on both sources.")
+    print(f"{sum(x['state']=='needs-edition-review' for x in result)} works have title matches and a Gutenberg candidate or attribution.")
     print(f"{sum(bool(x['recording_of_linked_edition']) for x in result)} have a recording that cites the existing Gutenberg link.")
     print(f"{sum(bool(x['other_recordings_citing_linked_edition']) for x in result)} also have title variants or collections citing that link.")
 

@@ -20,3 +20,4 @@ for edition in $editions; do
     fi
   fi
 done
+python3 "$SCRIPTS/stage-continuous.py" --root "$ROOT" >> "$log" 2>&1

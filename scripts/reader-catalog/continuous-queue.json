@@ -1,0 +1,32 @@
+[
+  {
+    "edition": "phaedo",
+    "title": "Phaedo",
+    "number": 1,
+    "gutenberg": 1658,
+    "librivox": 4421,
+    "expectedTracks": 8,
+    "firstTrack": 1,
+    "reader": "Bob Neufeld"
+  },
+  {
+    "edition": "rabelais-books-3-4",
+    "title": "Gargantua and Pantagruel, Book IV",
+    "number": 4,
+    "gutenberg": 8169,
+    "librivox": 20644,
+    "expectedTracks": 9,
+    "firstTrack": 0,
+    "reader": "Thomas A. Copeland"
+  },
+  {
+    "edition": "clouds",
+    "title": "Clouds",
+    "number": 1,
+    "gutenberg": 8688,
+    "librivox": 9998,
+    "expectedTracks": 3,
+    "firstTrack": 1,
+    "reader": "Expatriate"
+  }
+]

@@ -58,6 +58,26 @@ def project(book_id, root):
     return row
 
 
+def gutenberg_id(url):
+    parsed = urlparse(url or "")
+    if parsed.scheme not in ("http", "https") or parsed.netloc.lower() not in ("gutenberg.org", "www.gutenberg.org"):
+        return None
+    parts = parsed.path.strip("/").split("/")
+    if any(part in (".", "..") for part in parts):
+        return None
+    if len(parts) >= 2 and parts[0] in ("ebooks", "etext", "files"):
+        number = parts[1]
+    elif len(parts) >= 3 and parts[:2] == ["cache", "epub"]:
+        number = parts[2]
+    else:
+        return None
+    return number if re.fullmatch(r"[0-9]+", number) else None
+
+
+def matches_gutenberg(url, identifier):
+    return gutenberg_id(url) == str(identifier)
+
+
 def archive_url(raw):
     url = urlparse(raw)
     if url.hostname not in ("archive.org", "www.archive.org") or not re.fullmatch(
@@ -94,20 +114,45 @@ def paragraphs(raw):
     return [" ".join(part.split()) for part in re.split(r"\n\s*\n", clean) if part.strip()]
 
 
-def tracks(book, root):
-    recording = project(book["librivox"], root)
-    if not re.search(rf"/ebooks/{book['gutenberg']}(?:$|[/?#])", recording["url_text_source"]):
-        raise ValueError("LibriVox does not attribute the exact configured Gutenberg edition")
-    identifier = book["gutenberg"]
+def gutenberg_body(identifier, root):
     text = fetch(f"{MIRROR}{identifier}/pg{identifier}.txt", root / "sources" / f"pg{identifier}.txt", 12 * 1024**2)
     text = text.read_text(encoding="utf-8-sig")
     _, begin, body = text.partition("*** START OF THE PROJECT GUTENBERG EBOOK ")
     body, end, _ = body.partition("*** END OF THE PROJECT GUTENBERG EBOOK ")
     if not begin or not end:
         raise ValueError("The Gutenberg file has missing start or end markers")
-    body = body.split("\n", 1)[1]
+    return body.split("\n", 1)[1]
+
+
+def split_recording_text(body, anchors, section_count):
+    if len(anchors) != section_count + 1:
+        raise ValueError("Supply start, every track boundary, and end for the exact text")
+    offsets = []
+    for index, phrase in enumerate(anchors):
+        if phrase is None and index == section_count:
+            offsets.append(len(body))
+        elif not isinstance(phrase, str) or not phrase.strip() or body.count(phrase) != 1:
+            raise ValueError("Each checked text boundary must occur once in the source")
+        else:
+            offsets.append(body.index(phrase))
+    if any(left >= right for left, right in zip(offsets, offsets[1:])):
+        raise ValueError("Checked text boundaries must follow recording order")
+    chunks = [paragraphs(body[left:right]) for left, right in zip(offsets, offsets[1:])]
+    if not all(chunks):
+        raise ValueError("Each recording needs nonempty text between its boundaries")
+    return chunks
+
+
+def tracks(book, root):
+    recording = project(book["librivox"], root)
+    if not matches_gutenberg(recording["url_text_source"], book["gutenberg"]):
+        raise ValueError("LibriVox does not attribute the exact configured Gutenberg edition")
+    body = gutenberg_body(book["gutenberg"], root)
     sections = recording["sections"]
-    if book.get("recordedTitle"):
+    if "trackBoundaries" in book:
+        first_number = book["firstTrack"]
+        chunks = split_recording_text(body, book["trackBoundaries"], len(sections))
+    elif book.get("recordedTitle"):
         sections = [track for track in sections if track["title"] == book["recordedTitle"]]
         if len(sections) != 1:
             raise ValueError("Cannot identify the exact assigned LibriVox section")

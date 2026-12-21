@@ -1,0 +1,45 @@
+{
+  "rabelais-books-1-2": {
+    "key": "rabelais|gargantua and pantagruel",
+    "selection": "Book I-II",
+    "title": "Gargantua and Pantagruel",
+    "author": "Rabelais",
+    "translator": "Sir Thomas Urquhart and Peter Antony Motteux",
+    "books": [
+      {
+        "label": "Book I",
+        "number": 1,
+        "gutenberg": 8166,
+        "librivox": 3399,
+        "start": "To the Honoured, Noble Translator of Rabelais."
+      },
+      {
+        "label": "Book II",
+        "number": 2,
+        "gutenberg": 8167,
+        "librivox": 5777,
+        "start": "For the Reader."
+      }
+    ]
+  },
+  "candide": {
+    "key": "voltaire|candide",
+    "selection": "",
+    "title": "Candide",
+    "author": "Voltaire",
+    "translator": null,
+    "books": [
+      {
+        "label": "Candide",
+        "number": 1,
+        "gutenberg": 19942,
+        "librivox": 12995,
+        "start": "INTRODUCTION\n\n\nEver since 1759",
+        "frontEnd": "\nCONTENTS\n",
+        "bodyStart": "[Illustration: VOLTAIRE'S CANDIDE]",
+        "bodyEnd": "\nFOOTNOTES:",
+        "headings": "^([IVXLCDM]+)[ \\t]*$"
+      }
+    ]
+  }
+}

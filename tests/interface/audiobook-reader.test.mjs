@@ -43,3 +43,22 @@ test('Apology supplies a complete speech with ordered audio cues and contents', 
   assert.match(paragraphs.at(-1).map(piece => piece[0]).join(''), /God only knows\.$/);
   assert.ok(matched / total > 0.94, 'Spoken text should cover the complete reading');
 });
+
+test('the catalog publishes only validated chapter timing with source-hosted MP3s', () => {
+  const root = new URL('../../assets/reader/', import.meta.url);
+  const editions = JSON.parse(readFileSync(new URL('catalog.json', root), 'utf8'));
+  assert.ok(editions.length > 0);
+  for (const edition of editions) {
+    assert.ok(edition.parts.length > 0 && edition.parts.length <= edition.expectedParts);
+    let previousPosition = -1;
+    for (const part of edition.parts) {
+      assert.ok(part.position > previousPosition && part.position < edition.expectedParts);
+      previousPosition = part.position;
+      assert.match(part.file, /^\d+-\d+\.json$/);
+      const chapter = JSON.parse(readFileSync(new URL(edition.id + '/' + edition.revision + '/' + part.file, root), 'utf8'));
+      assert.match(chapter.audio, /^https:\/\/archive\.org\/download\//);
+      assert.ok(chapter.metrics.coverage >= .91 && chapter.metrics.longestGap <= 50);
+      assert.ok(chapter.sections[0].start < chapter.speechEnd && chapter.speechEnd <= chapter.duration);
+    }
+  }
+});

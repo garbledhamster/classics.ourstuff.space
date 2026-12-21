@@ -1,4 +1,4 @@
-import {mountReaderButtons, openLinkedReader} from './audiobook-reader.js?v=79fa24a7da7e6195';
+import {loadReaderCatalog, mountReaderButtons, openLinkedReader} from './audiobook-reader.js?v=83bf6bdd47a54c90';
 import {connectBrowseControls} from './browse-controls.js?v=5629049023c12db3';
 
 /* Presentation for the original shell and lazily mounted Glossary controller. */
@@ -170,6 +170,10 @@ function initStudyShell(){
   }).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class'],attributeOldValue:true});
   sync();
   openLinkedReader();
+  void loadReaderCatalog().then(() => {
+    mountReaderButtons();
+    openLinkedReader();
+  });
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initStudyShell, {once:true});
 else initStudyShell();

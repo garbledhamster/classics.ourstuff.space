@@ -12,6 +12,18 @@ const editions = new Map([
 ]);
 
 const mediaRoot = new URL('../../reader/', import.meta.url);
+let catalogRequest;
+let linkedReaderOpened = false;
+
+export function loadReaderCatalog() {
+  catalogRequest ??= fetch(new URL('catalog.json', mediaRoot), {cache: 'no-cache'})
+    .then(response => response.ok ? response.json() : [])
+    .then(catalog => {
+      for (const edition of catalog) editions.set(edition.key, edition);
+    })
+    .catch(() => {});
+  return catalogRequest;
+}
 // Temporary playback belongs to this rendered work control. A fresh work
 // view or a profile reset starts a new session without touching saved progress.
 const lastPosition = new WeakMap();
@@ -54,6 +66,7 @@ function openReader(edition, opener) {
   const dialog = element('dialog', 'classicReader');
   const header = element('header', 'classicReaderHeader');
   const heading = element('h1', '', edition.title);
+  heading.title = edition.title;
   heading.id = 'classicReaderTitle';
   dialog.setAttribute('aria-labelledby', heading.id);
 
@@ -75,10 +88,15 @@ function openReader(edition, opener) {
   const title = element('div', 'classicReaderBookTitle');
   title.append(element('p', 'classicReaderAuthor', edition.author));
   title.append(element('h2', '', edition.title));
-  title.append(element('p', '', 'Translated by ' + edition.translator));
+  if (edition.translator) title.append(element('p', '', 'Translated by ' + edition.translator));
+  if (edition.parts) {
+    title.append(element('p', '', edition.parts.length + ' of ' + edition.expectedParts + ' recording tracks available'));
+  }
   const status = element('p', 'classicReaderStatus', 'Loading the book…');
   status.setAttribute('role', 'status');
-  print.append(title, status);
+  const reading = element('div', 'classicReaderText');
+  reading.append(status);
+  print.append(title, reading);
   book.append(print);
 
   const transport = element('footer', 'classicReaderTransport');
@@ -116,9 +134,13 @@ function openReader(edition, opener) {
   const cues = [];
   const sections = [];
   const account = window.firebaseAuth?.currentUser?.uid ?? 'guest';
+  const stored = lastPosition.get(opener);
+  const previous = stored?.account === account ? stored : null;
   let pendingTime;
   let highlighted = null;
   let frame;
+  let activePart = 0;
+  let loadSequence = 0;
 
   function sync(allowScroll = false) {
     const time = audio.currentTime;
@@ -169,8 +191,7 @@ function openReader(edition, opener) {
     if (!Number.isFinite(audio.duration)) return;
     seek.max = String(audio.duration);
     duration.textContent = clock(audio.duration);
-    const previous = lastPosition.get(opener);
-    setTime(pendingTime ?? (previous?.account === account ? previous.time : 0));
+    setTime(pendingTime ?? 0);
     pendingTime = undefined;
     playable(true);
   });
@@ -185,13 +206,20 @@ function openReader(edition, opener) {
     cancelAnimationFrame(frame);
     sync();
   });
-  audio.addEventListener('ended', () => sync());
+  audio.addEventListener('ended', () => {
+    sync();
+    const next = edition.parts?.[activePart + 1];
+    if (next && next.position === edition.parts[activePart].position + 1) {
+      void loadBook(activePart + 1, undefined, true);
+    }
+  });
   audio.addEventListener('seeked', () => sync());
   function reportAudioError(message) {
     audioError.textContent = message;
     audioError.hidden = false;
   }
   audio.addEventListener('error', () => {
+    if (!audio.getAttribute('src')) return;
     playable(false);
     reportAudioError('The audio could not load. You can keep reading or reopen the reader to retry.');
   });
@@ -213,6 +241,12 @@ function openReader(edition, opener) {
     if (follow.checked && highlighted) book.scrollTop += highlighted.getBoundingClientRect().top - book.getBoundingClientRect().top - 60;
   });
   contents.addEventListener('change', () => {
+    if (edition.parts) {
+      const nextPart = Number(contents.value);
+      contents.selectedIndex = 0;
+      void loadBook(nextPart);
+      return;
+    }
     const section = sections[Number(contents.value)];
     if (!section) return;
     setTime(section.start);
@@ -223,7 +257,7 @@ function openReader(edition, opener) {
     request.abort();
     audio.pause();
     if (opener?.isConnected && audio.readyState > 0) {
-      lastPosition.set(opener, {account, time: audio.currentTime});
+      lastPosition.set(opener, {account, time: audio.currentTime, activePart});
     }
     cancelAnimationFrame(frame);
     dialog.remove();
@@ -240,17 +274,34 @@ function openReader(edition, opener) {
     return link;
   }
 
-  async function loadBook() {
+  async function loadBook(partIndex = 0, resumeTime, continuePlaying = false) {
+    const sequence = ++loadSequence;
+    const part = edition.parts?.[partIndex];
+    activePart = partIndex;
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+    audioError.hidden = true;
+    playable(false);
+    seek.max = '0';
+    duration.textContent = '0:00';
+    pendingTime = resumeTime;
+    highlighted = null;
+    cues.length = 0;
+    sections.length = 0;
+    status.textContent = 'Loading the text…';
+    reading.replaceChildren(status);
+    book.scrollTop = 0;
     try {
-      const url = new URL(edition.id + '/' + edition.revision + '/edition.json', mediaRoot);
+      const url = new URL(edition.id + '/' + edition.revision + '/' + (part?.file ?? 'edition.json'), mediaRoot);
       const response = await fetch(url, {signal: request.signal});
       if (!response.ok) throw new Error('Book request failed');
       const data = await response.json();
-      if (!dialog.open) return;
+      if (!dialog.open || sequence !== loadSequence) return;
       const fragment = document.createDocumentFragment();
       for (const section of data.sections) {
         const heading = element('h3', '', section.title);
-        contents.append(new Option(section.title, String(sections.length)));
+        if (!edition.parts) contents.append(new Option(section.title, String(sections.length)));
         sections.push({heading, start: section.start});
         fragment.append(heading);
         for (const words of section.paragraphs) {
@@ -268,15 +319,25 @@ function openReader(edition, opener) {
         }
       }
       const sources = element('p', 'classicReaderSources');
-      sources.append(credit('Jowett translation', edition.textSource), ' · ', credit('Read by ' + edition.narrator + ' for LibriVox', edition.audioSource));
+      const narrator = part?.reader ?? edition.narrator;
+      sources.append(credit('Text at Project Gutenberg', part?.textSource ?? edition.textSource), ' · ',
+        credit('Read by ' + narrator + ' for LibriVox', part?.source ?? edition.audioSource));
       fragment.append(sources);
-      status.replaceWith(fragment);
+      reading.replaceChildren(fragment);
       contents.disabled = false;
+      pendingTime ??= part ? data.sections[0].start : 0;
       audio.src = new URL(data.audio, url).href;
       play.disabled = false;
+      if (continuePlaying) {
+        try {
+          await audio.play();
+        } catch {
+          if (dialog.open && sequence === loadSequence) reportAudioError('Choose Play to start this chapter.');
+        }
+      }
     } catch (error) {
-      if (error.name !== 'AbortError' && dialog.open) {
-        status.replaceChildren('The reader could not load. ', credit('Open the text at Project Gutenberg', edition.textSource), ' or ', credit('listen on LibriVox', edition.audioSource), '.');
+      if (error.name !== 'AbortError' && dialog.open && sequence === loadSequence) {
+        status.replaceChildren('The reader could not load. ', credit('Open the text at Project Gutenberg', part?.textSource ?? edition.textSource), ' or ', credit('listen on LibriVox', part?.source ?? edition.audioSource), '.');
       }
     }
   }
@@ -284,7 +345,11 @@ function openReader(edition, opener) {
   activeReader = dialog;
   document.body.append(dialog);
   dialog.showModal();
-  void loadBook();
+  if (edition.parts) {
+    edition.parts.forEach((part, index) => contents.append(new Option(part.group + ' · ' + part.title, String(index))));
+    contents.disabled = false;
+  }
+  void loadBook(previous?.activePart ?? 0, previous?.time);
 }
 
 export function mountReaderButtons() {
@@ -293,7 +358,7 @@ export function mountReaderButtons() {
     if (!owner || actions.querySelector('.classicReaderLaunch')) continue;
     const title = owner.dataset.book ?? owner.dataset.title;
     const edition = editions.get((owner.dataset.author + '|' + title).toLowerCase());
-    if (!edition) continue;
+    if (!edition || (edition.selection && owner.matches('.workRow') && owner.dataset.selection !== edition.selection)) continue;
     const launch = button('Open reader', 'btn classicReaderLaunch');
     launch.setAttribute('aria-haspopup', 'dialog');
     launch.addEventListener('click', () => openReader(edition, launch));
@@ -303,7 +368,11 @@ export function mountReaderButtons() {
 }
 
 export function openLinkedReader() {
+  if (linkedReaderOpened) return;
   const id = new URLSearchParams(location.search).get('reader');
   const edition = [...editions.values()].find(entry => entry.id === id);
-  if (edition) openReader(edition);
+  if (edition) {
+    linkedReaderOpened = true;
+    openReader(edition);
+  }
 }

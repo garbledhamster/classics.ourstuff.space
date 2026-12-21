@@ -26,7 +26,7 @@
 
 .classicReaderHeader {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   padding: 9px 16px;
@@ -37,6 +37,9 @@
   margin: 0;
   color: var(--reader-ink);
   text-align: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .classicReader button,
 .classicReader select {
@@ -110,7 +113,7 @@
   color: var(--reader-green);
   margin: 1.8em 0 .7em;
 }
-.classicReaderPrint > p { margin: 0 0 1em; }
+.classicReaderText > p { margin: 0 0 1em; }
 .classicReaderSpoken {
   background: #f4d77d;
   box-shadow: 0 0 0 1px #f4d77d;
@@ -189,7 +192,7 @@
     border: 0;
     border-radius: 0;
   }
-  .classicReaderHeader { padding-inline: 9px; }
+  .classicReaderHeader { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); padding-inline: 9px; }
   .classicReaderHeader h1 { font-size: 17px; }
   .classicReader button,
   .classicReader select { padding-inline: 9px; }

@@ -10,6 +10,22 @@ from sources import matches_gutenberg, tracks
 
 
 class GutenbergIdentityTest(unittest.TestCase):
+    def test_year_one_priority_uses_the_exact_assignment_selection(self):
+        self.assertIsNotNone(find_spec("priority"), "Year 1 queue ordering is unavailable")
+        from priority import prioritize
+        first = {"key": "rabelais|gargantua and pantagruel", "selection": "Book I-II"}
+        later = {**first, "selection": "Book III-IV"}
+        clouds = {"key": "aristophanes|clouds", "selection": ""}
+        inventory = [
+            {"author": "Rabelais", "title": "Gargantua and Pantagruel", "assignments": [
+                {"year": 1, "order": 11, "selection": "Book I-II"},
+                {"year": 7, "order": 9, "selection": "Book III-IV"}]},
+            {"author": "Aristophanes", "title": "Clouds", "assignments": [
+                {"year": 1, "order": 2, "selection": ""}]},
+        ]
+        queue = [later, first, {"key": "plato|phaedo", "selection": ""}, clouds]
+        self.assertEqual(prioritize(queue, inventory, lambda item: item), [clouds, first, later, queue[2]])
+
     def test_unspoken_editorial_note_does_not_break_the_spoken_timing_gate(self):
         from worker import align
         passage = ["The speaker finishes this thought.", "(Compare another author:--",

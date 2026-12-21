@@ -10,15 +10,7 @@ flock -n 9 || exit 0
 mkdir -p logs
 log="$ROOT/logs/worker-$(date +%F).log"
 printf '%s Starting scheduled Classics reader batch\n' "$(date -Iseconds)" >> "$log"
-editions=$(python3 -c '
-import json
-import sys
-from pathlib import Path
-
-defaults = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8-sig"))
-generated = sorted(path.stem for path in Path(sys.argv[2]).glob("*.json"))
-print("\n".join(dict.fromkeys([*defaults, *generated])))
-' "$SCRIPTS/editions.json" "$ROOT/generated-editions")
+editions=$(python3 "$SCRIPTS/priority.py" --root "$ROOT")
 for edition in $editions; do
   if ! python3 "$SCRIPTS/worker.py" --root "$ROOT" "$edition" --limit 8 >> "$log" 2>&1; then
     printf '%s Batch failed for %s\n' "$(date -Iseconds)" "$edition" >> "$log"

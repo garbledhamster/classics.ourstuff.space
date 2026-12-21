@@ -10,6 +10,7 @@ from urllib.error import URLError
 
 from auto_boundaries import unique_anchor, verified_prefix
 from discover import discover
+from priority import inventory_for, prioritize
 from sources import archive_url, gutenberg_body, project, read, recording_sections, save, tracks
 from worker import MIN_FREE, WORD, align, tokens, transcribe
 
@@ -206,7 +207,12 @@ def stage(root, preview, generate_only=False):
     results = root / "discovery.json"
     if results.exists():
         queue.extend(status["queue"] for status in read(results).values() if "queue" in status)
-    for item in queue:
+    defaults = read(HERE / "editions.json")
+
+    def assignment(item):
+        return item.get("auto", {}).get("catalog") or defaults.get(item["edition"])
+
+    for item in prioritize(queue, inventory_for(root), assignment):
         try:
             changed_audio = stage_item(root, item, image_id, preview, generate_only)
         except (OSError, ValueError, URLError) as error:

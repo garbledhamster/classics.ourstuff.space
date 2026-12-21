@@ -52,6 +52,40 @@
     "librivox": 9998,
     "expectedTracks": 3,
     "firstTrack": 1,
-    "reader": "Expatriate"
+    "reader": "Expatriate",
+    "auto": {
+      "label": "Clouds",
+      "scopeStart": "STREPSIADES.[470] Great gods!",
+      "scopeEnd": "FINIS OF \"THE CLOUDS\"",
+      "catalog": {
+        "key": "aristophanes|clouds",
+        "selection": "",
+        "title": "Clouds",
+        "author": "Aristophanes",
+        "translator": "William James Hickie"
+      }
+    }
+  },
+  {
+    "edition": "lysistrata",
+    "title": "Lysistrata (version 3)",
+    "number": 1,
+    "gutenberg": 7700,
+    "librivox": 13311,
+    "expectedTracks": 3,
+    "firstTrack": 1,
+    "reader": "Phil Chenevert",
+    "auto": {
+      "label": "Lysistrata",
+      "scopeStart": "LYSISTRATA _stands alone with the Propylaea at her back._",
+      "scopeEnd": null,
+      "catalog": {
+        "key": "aristophanes|lysistrata",
+        "selection": "",
+        "title": "Lysistrata",
+        "author": "Aristophanes",
+        "translator": "Jack Lindsay"
+      }
+    }
   }
 ]

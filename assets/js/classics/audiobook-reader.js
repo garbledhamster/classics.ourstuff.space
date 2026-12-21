@@ -31,6 +31,34 @@ export function loadReaderCatalog() {
 }
 let activeReader;
 
+// Older links stored the visible index. Keep those first public track orders
+// so filling a gap does not move a reader's saved note or listening position.
+const legacyTrackOrder = new Map([
+  ['rabelais-books-1-2', ['1-00','1-01','1-02','1-07','1-08','2-00','2-02','2-03','2-04']],
+  ['rabelais-books-3-4', ['3-00','3-01','3-02','3-03','3-04','3-05','3-06','3-07','3-08','3-09','3-11','3-14',
+    '3-16','3-17','3-18','3-19','3-20','3-21','3-23','3-24','3-27','3-29','3-30','3-31','3-32','3-33','3-34',
+    '3-35','3-37','3-43','3-44','3-48','3-49','3-52']]
+]);
+const STABLE_TRACK_START = 1000000;
+const TRACKS_PER_BOOK = 10000;
+
+export function savedReaderPart(edition, index) {
+  const id = edition.parts?.[index]?.id;
+  if (!id) return index;
+  const [book, track] = id.split('-').map(Number);
+  return STABLE_TRACK_START + book * TRACKS_PER_BOOK + track;
+}
+
+export function readerPartIndex(edition, target) {
+  const part = target?.part ?? 0;
+  if (!edition.parts) return part === 0 ? 0 : -1;
+  if (part >= STABLE_TRACK_START) {
+    return edition.parts.findIndex((_, index) => savedReaderPart(edition,index) === part);
+  }
+  const legacyId = edition.revision === 'v1' && legacyTrackOrder.get(edition.id)?.[part];
+  return legacyId ? edition.parts.findIndex(track => track.id === legacyId) : part;
+}
+
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -514,7 +542,7 @@ function openReader(edition, opener, requestedPassage) {
   function timedPosition() {
     const word = cues[Math.max(0, cueIndex(cues, audio.currentTime))]?.[2];
     const paragraph = Number(word?.closest('p').dataset.paragraph ?? 0);
-    return {part: activePart, paragraph, piece: Number(word?.dataset.piece ?? 0),
+    return {part: savedReaderPart(edition, activePart), paragraph, piece: Number(word?.dataset.piece ?? 0),
       time: audio.currentTime, voice: alternateActive ? 'alternate' : 'primary', track: alternativeTrack};
   }
   function recordPosition(immediate = false) {
@@ -574,7 +602,7 @@ function openReader(edition, opener, requestedPassage) {
       : paragraphs.find(item => item.node.getBoundingClientRect().bottom > visibleTop) ?? paragraphs[0];
     if (!entry) return null;
     return readerPassage({
-      edition: edition.id, revision: edition.revision, part: activePart, paragraph: entry.index,
+      edition: edition.id, revision: edition.revision, part: savedReaderPart(edition, activePart), paragraph: entry.index,
       piece: Number(word?.dataset.piece ?? 0), section: entry.title,
       quote: useSelection ? selected : entry.node.textContent.trim()
     });
@@ -896,8 +924,8 @@ function openReader(edition, opener, requestedPassage) {
     const stored = requestedPassage ? null : await progress.restore();
     if (!dialog.open || loadSequence > 0) return;
     const target = requestedPassage ?? stored;
-    const partIndex = target?.part ?? 0;
-    if (partIndex >= (edition.parts?.length ?? 1)) void loadBook();
+    const partIndex = readerPartIndex(edition, target);
+    if (partIndex < 0 || partIndex >= (edition.parts?.length ?? 1)) void loadBook();
     else void loadBook(partIndex, undefined, false, target);
   }
   void restoreReader();

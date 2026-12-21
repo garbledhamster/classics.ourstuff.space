@@ -26,6 +26,19 @@ test('zero is a valid audio location and malformed optional fields are discarded
   assert.equal('track' in invalid, false);
 });
 
+test('bookmarks and saved progress locate the same recording after older chapters are added', async () => {
+  const {readerPartIndex, savedReaderPart} = await import('../../assets/js/classics/audiobook-reader.js');
+  const edition = {id:'rabelais-books-1-2', revision:'v1', parts:['1-00','1-01','1-02','1-03','1-07','1-08','2-00','2-02'].map(id=>({id}))};
+  const old = {...passage, edition:edition.id, part:5};
+  assert.equal(readerPartIndex(edition,old), 6);
+  const current = readerPassage({...old,part:savedReaderPart(edition,7)});
+  const query = new URLSearchParams(passageHref(current).slice(1));
+  const restored = {...current,part:Number(query.get('part'))};
+  const expanded = {...edition,parts:[{id:'1-10'},...edition.parts]};
+  assert.equal(readerPartIndex(expanded,restored), 8);
+  assert.equal(readerPartIndex({...edition,parts:edition.parts.slice(0,-1)},restored), -1);
+});
+
 test('bookmark immediately persists a blank note and opens its body for editing', async () => {
   const storage = new Map();
   globalThis.localStorage = {getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value)};

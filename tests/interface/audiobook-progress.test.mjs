@@ -94,3 +94,17 @@ test('slow cloud reads do not block initial restore beyond the timeout', async (
   assert.ok(Date.now() - start < 1800);
   await store.flush();
 });
+
+test('profile reset clears its local positions and cancels an older session write', async () => {
+  const { resetAudiobookProgress } = await import('../../assets/js/classics/audiobook-progress.js');
+  const { b, data, shared } = browser('alice');
+  b.localStorage.removeItem = key => shared.delete(key);
+  b.localStorage.key = index => [...shared.keys()][index] ?? null;
+  Object.defineProperty(b.localStorage, 'length', {get: () => shared.size});
+  const active = createAudiobookProgress(edition, b);
+  active.save(position(42));
+  await resetAudiobookProgress(b);
+  await active.flush();
+  assert.equal(data.size, 0);
+  assert.equal(await createAudiobookProgress(edition, b).restore(), null);
+});

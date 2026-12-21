@@ -1,4 +1,5 @@
 /* shell-wiring.js — top-level UI binding for the Classics shell */
+import { resetAudiobookProgress } from "./audiobook-progress.js";
 import {
   $,
   LS_CARD_DATES,
@@ -423,6 +424,7 @@ function wireUI(){
   $("#resetProfileBtn").addEventListener("click", () => {
     showConfirm("Reset your Classics profile? This will permanently delete all reading progress, notes, and settings for this site. This cannot be undone.", "Reset Classics Profile").then(async confirmed => {
       if (!confirmed) return;
+      await resetAudiobookProgress();
       // Clear all site-specific localStorage keys
       try {
         localStorage.removeItem(LS_CHECKS);

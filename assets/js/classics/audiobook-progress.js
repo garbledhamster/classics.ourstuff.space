@@ -2,17 +2,43 @@
 // Guests never inherit an account's position, or vice versa.
 const READ_TIMEOUT_MS = 1000;
 const SAVE_DELAY_MS = 20000;
+const LOCAL_PREFIX = 'classics.audiobook.progress:';
+const profiles = new WeakMap();
+
+function accountScope(browser, uid) {
+  if (!profiles.has(browser)) profiles.set(browser, new Map());
+  const accounts = profiles.get(browser);
+  if (!accounts.has(uid)) accounts.set(uid, {generation:0, writes:new Set()});
+  return accounts.get(uid);
+}
+
+export async function resetAudiobookProgress(browser = window) {
+  const uid = browser.firebaseAuth?.currentUser?.uid || null;
+  const scope = accountScope(browser, uid);
+  scope.generation++;
+  try {
+    const prefix = LOCAL_PREFIX + '[' + JSON.stringify(uid) + ',';
+    const storage = browser.localStorage;
+    for (let i = storage.length - 1; i >= 0; i--) {
+      const key = storage.key(i);
+      if (key?.startsWith(prefix)) storage.removeItem(key);
+    }
+  } catch { /* Storage can be unavailable. */ }
+  await Promise.allSettled(scope.writes);
+}
 
 export function createAudiobookProgress(edition, browser = window) {
   const uid = browser.firebaseAuth?.currentUser?.uid || null;
+  const scope = accountScope(browser, uid);
+  const generation = scope.generation;
   const editionKey = JSON.stringify([edition.id, edition.revision]);
-  const storageKey = `classics.audiobook.progress:${JSON.stringify([uid, edition.id, edition.revision])}`;
+  const storageKey = LOCAL_PREFIX + JSON.stringify([uid, edition.id, edition.revision]);
   let timer = null;
   let running = null;
   let clock = 0;
   let memory = null;
   let saves = 0;
-  const sameAccount = () => (browser.firebaseAuth?.currentUser?.uid || null) === uid;
+  const sameAccount = () => scope.generation === generation && (browser.firebaseAuth?.currentUser?.uid || null) === uid;
   const validPosition = position => position && Number.isFinite(position.time) && position.time >= 0 &&
     ['primary', 'alternate'].includes(position.voice) &&
     [position.part, position.track, position.paragraph, position.piece].every(value => Number.isSafeInteger(value) && value >= 0);
@@ -102,7 +128,10 @@ export function createAudiobookProgress(edition, browser = window) {
         }
       } catch { /* Retain dirty local data for the next flush or restore. */ }
     })();
-    await running;
+    const write = running;
+    scope.writes.add(write);
+    await write;
+    scope.writes.delete(write);
     running = null;
   }
   return { restore, save, flush };

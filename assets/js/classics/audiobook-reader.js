@@ -466,6 +466,7 @@ function openReader(edition, opener, requestedPassage) {
       if (previousAudio !== audio) previousAudio.pause();
       cancelAnimationFrame(frame);
       if (audio.src !== url) audio.src = url;
+      else if (audio.error) audio.load();
     }
     pendingTime = time;
     resumePlayback = playing;

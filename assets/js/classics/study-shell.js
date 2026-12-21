@@ -1,4 +1,4 @@
-import {loadReaderCatalog, mountReaderButtons, openLinkedReader} from './audiobook-reader.js?v=28107ba4b75f322f';
+import {loadReaderCatalog, mountReaderButtons, openLinkedReader} from './audiobook-reader.js?v=1d04edafab07ea2c';
 import {connectBrowseControls} from './browse-controls.js?v=5629049023c12db3';
 
 /* Presentation for the original shell and lazily mounted Glossary controller. */

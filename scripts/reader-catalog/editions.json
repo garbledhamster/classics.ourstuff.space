@@ -83,16 +83,19 @@
     "title": "Phaedo",
     "author": "Plato",
     "translator": "Benjamin Jowett",
-    "unmappedRecordings": 7,
     "books": [
       {
         "label": "Phaedo",
         "number": 1,
         "gutenberg": 1658,
         "librivox": 4421,
-        "start": "PERSONS OF THE DIALOGUE:",
-        "bodyEnd": "And now, O my judges, I desire to prove to you",
-        "recordedTitle": "01 - Part 1"
+        "firstTrack": 1,
+        "pendingTracks": 6,
+        "trackBoundaries": [
+          "PERSONS OF THE DIALOGUE:",
+          "And now, O my judges, I desire to prove to you",
+          "Suppose we consider the question whether the souls of men after death"
+        ]
       }
     ]
   },

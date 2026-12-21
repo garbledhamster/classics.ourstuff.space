@@ -151,7 +151,15 @@ def tracks(book, root):
     sections = recording["sections"]
     if "trackBoundaries" in book:
         first_number = book["firstTrack"]
-        chunks = split_recording_text(body, book["trackBoundaries"], len(sections))
+        pending = book.get("pendingTracks", 0)
+        anchors = book["trackBoundaries"]
+        if type(pending) is not int or not 0 <= pending < len(sections):
+            raise ValueError("The pending track count must leave at least one checked track")
+        if pending:
+            if not anchors or anchors[-1] is None:
+                raise ValueError("A checked prefix needs the exact start of the next track")
+            sections = sections[:-pending]
+        chunks = split_recording_text(body, anchors, len(sections))
     elif book.get("recordedTitle"):
         sections = [track for track in sections if track["title"] == book["recordedTitle"]]
         if len(sections) != 1:

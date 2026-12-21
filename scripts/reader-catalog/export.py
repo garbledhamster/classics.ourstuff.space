@@ -19,7 +19,8 @@ def export(root, destination, edition_id, partial):
     ready = [{**row, "position": position} for position, row in enumerate(status) if "file" in row]
     if not ready:
         raise ValueError("No chapter has passed alignment checks")
-    expected_parts = len(status) + recipe.get("unmappedRecordings", 0)
+    pending = sum(book.get("pendingTracks", 0) for book in recipe["books"])
+    expected_parts = len(status) + pending + recipe.get("unmappedRecordings", 0)
     if len(ready) != expected_parts and not partial:
         raise ValueError("This edition is incomplete. A partial release must be deliberate.")
     text_sources = {

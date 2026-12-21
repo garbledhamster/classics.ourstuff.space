@@ -20,6 +20,8 @@ The inventory includes every plan assignment. Exact-title matches are candidates
 
 For recordings whose tracks divide the text differently from the printed chapters, add the verified source metadata to `continuous-queue.json`. Run `python3 reader-catalog/stage-continuous.py --root . --plan` on Blackbox to check the metadata and fetch the Gutenberg source. Each scheduled batch can prepare one new transcript using the existing worker lock, memory and disk limits. The transcripts stay under `work/<edition>/<track>/transcript.json`. Candidate text phrases and audio times go to `research/<edition>-book-<number>-boundaries.json`. Listen at both sides of each split before adding exact source phrases as `trackBoundaries` to an edition recipe. Supply the assigned start, every internal track boundary and the exclusive end. The last value can be null when the assigned text ends with the Gutenberg body. Set `firstTrack` to the verified first LibriVox section number. This preparation queue never exports a reader chapter.
 
+For a partial release starting at the first track, set `pendingTracks` to the number of recording tracks after the reviewed prefix. End the prefix at the exact Gutenberg opening of the next track. The published track count still describes the whole edition.
+
 ## Prepare and publish chapters
 
 ```sh

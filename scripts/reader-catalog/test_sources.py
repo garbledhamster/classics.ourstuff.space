@@ -1,7 +1,10 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 from inventory import normalize_title
-from sources import matches_gutenberg
+from sources import matches_gutenberg, tracks
 
 
 class GutenbergIdentityTest(unittest.TestCase):
@@ -31,6 +34,43 @@ class GutenbergIdentityTest(unittest.TestCase):
         ):
             with self.subTest(url=url):
                 self.assertTrue(matches_gutenberg(url, 1658))
+
+    def test_publishes_a_checked_prefix_without_changing_existing_track_ids(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            sources = root / "sources"
+            sources.mkdir()
+            (sources / "pg1658.txt").write_text(
+                "*** START OF THE PROJECT GUTENBERG EBOOK TEST ***\n"
+                "First passage.\n\nSecond passage.\n\nThird passage.\n"
+                "*** END OF THE PROJECT GUTENBERG EBOOK TEST ***\n",
+                encoding="utf-8",
+            )
+            (sources / "librivox-4421.json").write_text(json.dumps({"books": [{
+                "id": "4421", "language": "English",
+                "url_text_source": "https://www.gutenberg.org/ebooks/1658",
+                "url_librivox": "https://librivox.org/test/",
+                "sections": [{
+                    "section_number": str(number), "title": f"Part {number}",
+                    "listen_url": f"https://archive.org/download/test/part{number}.mp3",
+                    "readers": [{"display_name": "Test reader"}],
+                } for number in (1, 2, 3)],
+            }]}), encoding="utf-8")
+            source = {"number": 1, "label": "Test", "gutenberg": 1658, "librivox": 4421, "firstTrack": 1}
+            prefix = {**source, "pendingTracks": 1,
+                      "trackBoundaries": ["First passage.", "Second passage.", "Third passage."]}
+            full = {**source, "trackBoundaries": [*prefix["trackBoundaries"], None]}
+            try:
+                checked = list(tracks(prefix, root))
+            except ValueError as error:
+                self.fail(f"The verified prefix was refused: {error}")
+            self.assertEqual([track["id"] for track in checked], ["1-00", "1-01"])
+            self.assertEqual([track["paragraphs"] for track in checked], [["First passage."], ["Second passage."]])
+            self.assertEqual(checked, list(tracks(full, root))[:2])
+            with self.assertRaises(ValueError):
+                list(tracks({**prefix, "trackBoundaries": ["First passage.", "Second passage.", None]}, root))
+            with self.assertRaises(ValueError):
+                list(tracks({**prefix, "pendingTracks": 2}, root))
 
     def test_rejects_other_editions_and_non_gutenberg_origins(self):
         for url in (

@@ -37,8 +37,10 @@ test('the release helper refreshes a changed child through shell and entry witho
     copyFileSync(new URL('scripts/version-interface-css.mjs',root),join(dir,'scripts/version-interface-css.mjs'));
     writeFileSync(join(dir,'assets/css/study-workspace.css'),'body { color: black; }');
     writeFileSync(join(dir,'assets/js/classics/browse-controls.js'),'export const initial = true;');
-    writeFileSync(join(dir,'assets/js/classics/study-shell.js'),"import {initial} from './browse-controls.js';\n");
-    writeFileSync(join(dir,'index.html'),'<link href="assets/css/study-workspace.css"><script src="assets/js/classics/study-shell.js"></script><link href="./data/manifest.json">');
+    writeFileSync(join(dir,'assets/js/classics/audiobook-reader.js'),'export const reader = true;');
+    writeFileSync(join(dir,'assets/css/audiobook-reader.css'),'dialog { color: black; }');
+    writeFileSync(join(dir,'assets/js/classics/study-shell.js'),"import {initial} from './browse-controls.js';\nimport {reader} from './audiobook-reader.js';\n");
+    writeFileSync(join(dir,'index.html'),'<link href="assets/css/study-workspace.css"><link href="assets/css/audiobook-reader.css"><script src="assets/js/classics/study-shell.js"></script><link href="./data/manifest.json">');
     const run=(...args)=>spawnSync(process.execPath,[join(dir,'scripts/version-interface-css.mjs'),...args],{encoding:'utf8'});
     assert.equal(run('--write').status,0);
     const beforeShell=readFileSync(join(dir,'assets/js/classics/study-shell.js'),'utf8'),beforeHtml=readFileSync(join(dir,'index.html'),'utf8');
@@ -55,5 +57,10 @@ test('the release helper refreshes a changed child through shell and entry witho
     assert.ok(afterHtml.includes('assets/js/classics/study-shell.js?v='+digest(afterShell)));
     assert.equal(afterHtml.match(/assets\/css\/study-workspace\.css[^"]*/)[0],beforeHtml.match(/assets\/css\/study-workspace\.css[^"]*/)[0]);
     assert.ok(afterHtml.includes('href="./data/manifest.json"'));assert.equal(run().status,0);
+    writeFileSync(join(dir,'assets/js/classics/audiobook-reader.js'),'export const reader = false;');
+    assert.equal(run().status,1);
+    assert.equal(run('--write').status,0);
+    assert.ok(readFileSync(join(dir,'assets/js/classics/study-shell.js'),'utf8').includes('./audiobook-reader.js?v='+digest('export const reader = false;')));
+    assert.equal(run().status,0);
   }finally{rmSync(dir,{recursive:true,force:true})}
 });

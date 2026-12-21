@@ -1,3 +1,4 @@
+import {mountReaderButtons, openLinkedReader} from './audiobook-reader.js?v=79fa24a7da7e6195';
 import {connectBrowseControls} from './browse-controls.js?v=5629049023c12db3';
 
 /* Presentation for the original shell and lazily mounted Glossary controller. */
@@ -85,6 +86,7 @@ function initStudyShell(){
       if (!browseControls.has(page)) browseControls.set(page, {layout, controls, presentation:connectBrowseControls({page, layout, controls})});
       browseControls.get(page).presentation.sync();
     }
+    mountReaderButtons();
     mount();
     if (!modal) return;
     const shown = visible(view);
@@ -167,6 +169,7 @@ function initStudyShell(){
       : record.target !== geometry && !geometry?.contains(record.target) && (record.target === document.body || record.target.matches?.('.wrap') || record.target === nav || record.target.closest?.('#glossaryView, #glossaryModal, #planView, #libraryView, #authorsView')))) schedule();
   }).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class'],attributeOldValue:true});
   sync();
+  openLinkedReader();
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initStudyShell, {once:true});
 else initStudyShell();

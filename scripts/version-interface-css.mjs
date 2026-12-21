@@ -7,16 +7,24 @@ const html=readFileSync(htmlPath,'utf8'),shell=readFileSync(shellPath,'utf8');
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex').slice(0,16);
 // Refresh the small presentation chain from leaf to entry. Original data,
 // auth and application-module request construction remains unchanged.
-const browseVersion='./browse-controls.js?v='+hash(readFileSync(new URL('assets/js/classics/browse-controls.js',root)));
-const importPattern=/(\bfrom\s*['"])\.\/browse-controls\.js(?:\?[^'"]*)?(['"])/g;
-if([...shell.matchAll(importPattern)].length!==1)throw new Error('Expected one browse controls import');
-const nextShell=shell.replace(importPattern,(_,prefix,suffix)=>prefix+browseVersion+suffix);
+const versions=[];
+let nextShell=shell;
+for(const name of ['browse-controls.js','audiobook-reader.js']){
+  const localPath='./'+name;
+  const importPattern=/(\bfrom\s*['"])(\.\/[\w-]+\.js)(?:\?[^'"]*)?(['"])/g;
+  const matches=[...nextShell.matchAll(importPattern)].filter(match=>match[2]===localPath);
+  if(matches.length!==1)throw new Error('Expected one presentation import: '+name);
+  const expected=localPath+'?v='+hash(readFileSync(new URL('assets/js/classics/'+name,root)));
+  const [full,prefix,,suffix]=matches[0];
+  nextShell=nextShell.replace(full,prefix+expected+suffix);
+  versions.push(expected);
+}
 const entries=[
   ['assets/css/study-workspace.css','href',readFileSync(new URL('assets/css/study-workspace.css',root))],
+  ['assets/css/audiobook-reader.css','href',readFileSync(new URL('assets/css/audiobook-reader.css',root))],
   ['assets/js/classics/study-shell.js','src',nextShell],
 ];
 let next=html;
-const versions=[browseVersion];
 for(const[path,attribute,bytes]of entries){
   const expected=path+'?v='+hash(bytes);
   const escaped=path.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');

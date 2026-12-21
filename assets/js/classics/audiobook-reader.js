@@ -21,7 +21,7 @@ let catalogRequest;
 let linkedReaderOpened = false;
 
 export function loadReaderCatalog() {
-  catalogRequest ??= fetch(new URL('catalog.json?v=9e94ff8ef4099853', mediaRoot), {cache: 'no-cache'})
+  catalogRequest ??= fetch(new URL('catalog.json?v=80e08f75ddd11c9e', mediaRoot), {cache: 'no-cache'})
     .then(response => response.ok ? response.json() : [])
     .then(catalog => {
       for (const edition of catalog) editions.set(edition.id, edition);

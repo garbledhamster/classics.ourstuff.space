@@ -8,7 +8,7 @@ from subprocess import SubprocessError, check_output
 import time
 from urllib.error import URLError
 
-from sources import archive_url, gutenberg_body, matches_gutenberg, project, read, save
+from sources import archive_url, gutenberg_body, project, read, recording_sections, save
 from worker import MIN_FREE, WORD, tokens, transcribe
 
 HERE = Path(__file__).resolve().parent
@@ -16,9 +16,9 @@ HERE = Path(__file__).resolve().parent
 
 def recording_tracks(item, root):
     recording = project(item["librivox"], root)
-    sections = recording["sections"]
-    if recording["title"] != item["title"] or not matches_gutenberg(recording["url_text_source"], item["gutenberg"]):
-        raise ValueError("Recording title or exact Gutenberg edition does not match")
+    if recording["title"] != item["title"]:
+        raise ValueError("The LibriVox project title does not match")
+    sections = recording_sections(recording, item, root)
     if len(sections) != item["expectedTracks"]:
         raise ValueError("Unexpected recording track count")
     for index, section in enumerate(sections):

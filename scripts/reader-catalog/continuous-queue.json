@@ -1,5 +1,17 @@
 [
   {
+    "edition": "crito",
+    "title": "Short Nonfiction Collection Vol. 024",
+    "recordedTitle": "Crito",
+    "collection": true,
+    "number": 1,
+    "gutenberg": 1657,
+    "librivox": 5910,
+    "expectedTracks": 1,
+    "firstTrack": 3,
+    "reader": "Bob Neufeld"
+  },
+  {
     "edition": "phaedo",
     "title": "Phaedo",
     "number": 1,

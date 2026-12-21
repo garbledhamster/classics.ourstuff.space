@@ -22,6 +22,8 @@ For recordings whose tracks divide the text differently from the printed chapter
 
 For a partial release starting at the first track, set `pendingTracks` to the number of recording tracks after the reviewed prefix. End the prefix at the exact Gutenberg opening of the next track. The published track count still describes the whole edition.
 
+For a work recorded as part of a LibriVox collection, set `collection: true` and identify the exact `recordedTitle`. The Gutenberg link must appear on that recording's row of the official project page. Set `firstTrack` to its actual collection track number when staging.
+
 ## Prepare and publish chapters
 
 ```sh

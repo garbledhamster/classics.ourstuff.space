@@ -1,4 +1,5 @@
 """Fetch source editions and identify chapters without a hosted model."""
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
@@ -143,12 +144,53 @@ def split_recording_text(body, anchors, section_count):
     return chunks
 
 
+class RecordingRows(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.rows = []
+        self.links = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "tr":
+            self.links = []
+        if tag == "a" and self.links is not None:
+            href = dict(attrs).get("href")
+            if href:
+                self.links.append(href.strip())
+
+    def handle_endtag(self, tag):
+        if tag == "tr" and self.links is not None:
+            self.rows.append(self.links)
+            self.links = None
+
+
+def recording_sections(recording, book, root):
+    sections = recording["sections"]
+    title = book.get("recordedTitle")
+    if title:
+        sections = [section for section in sections if section["title"] == title]
+        if len(sections) != 1:
+            raise ValueError("Cannot identify the exact assigned LibriVox section")
+    if book.get("collection"):
+        url = urlparse(recording["url_librivox"])
+        if not title or url.scheme != "https" or url.netloc not in ("librivox.org", "www.librivox.org"):
+            raise ValueError("A collection recording requires one section on its official LibriVox page")
+        path = root / "sources" / f"librivox-{recording['id']}.html"
+        page = fetch(url.geturl(), path, 1024**2)
+        parser = RecordingRows()
+        parser.feed(page.read_text(encoding="utf-8"))
+        rows = [row for row in parser.rows if sections[0]["listen_url"] in row]
+        if len(rows) != 1 or {item for link in rows[0] if (item := gutenberg_id(link))} != {str(book["gutenberg"])}:
+            raise ValueError("The exact LibriVox collection row has no unambiguous Gutenberg attribution")
+    elif not matches_gutenberg(recording["url_text_source"], book["gutenberg"]):
+        raise ValueError("LibriVox does not attribute the exact configured Gutenberg edition")
+    return sections
+
+
 def tracks(book, root):
     recording = project(book["librivox"], root)
-    if not matches_gutenberg(recording["url_text_source"], book["gutenberg"]):
-        raise ValueError("LibriVox does not attribute the exact configured Gutenberg edition")
+    sections = recording_sections(recording, book, root)
     body = gutenberg_body(book["gutenberg"], root)
-    sections = recording["sections"]
     if "trackBoundaries" in book:
         first_number = book["firstTrack"]
         pending = book.get("pendingTracks", 0)
@@ -161,9 +203,6 @@ def tracks(book, root):
             sections = sections[:-pending]
         chunks = split_recording_text(body, anchors, len(sections))
     elif book.get("recordedTitle"):
-        sections = [track for track in sections if track["title"] == book["recordedTitle"]]
-        if len(sections) != 1:
-            raise ValueError("Cannot identify the exact assigned LibriVox section")
         first, last = book["start"], book["bodyEnd"]
         if body.count(first) != 1 or body.count(last) != 1:
             raise ValueError("The exact Gutenberg selection boundaries are ambiguous")

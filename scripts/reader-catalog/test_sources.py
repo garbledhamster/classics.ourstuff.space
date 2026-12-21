@@ -4,10 +4,32 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from inventory import normalize_title
+import sources
 from sources import matches_gutenberg, tracks
 
 
 class GutenbergIdentityTest(unittest.TestCase):
+    def test_collection_requires_the_ebook_on_the_recording_row(self):
+        recording_sections = getattr(sources, "recording_sections", None)
+        self.assertTrue(callable(recording_sections), "The source verifier must support official collection rows")
+        audio = "https://www.archive.org/download/test/part3.mp3"
+        recording = {"id": "5910", "url_text_source": "", "url_librivox": "https://librivox.org/test/",
+                     "sections": [{"title": "Crito", "listen_url": audio, "section_number": "3"}]}
+        book = {"gutenberg": 1657, "recordedTitle": "Crito", "collection": True}
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            source_dir = root / "sources"
+            source_dir.mkdir()
+            page = source_dir / "librivox-5910.html"
+            other = '<tr><td><a href="https://archive.org/download/test/part2.mp3">Play</a></td>'
+            other += '<td><a href="https://www.gutenberg.org/ebooks/1657">Etext</a></td></tr>'
+            chosen = f'<tr><td><a href="{audio}">Play</a></td><td><a href="http://www.gutenberg.org/ebooks/{{}}\n">Etext</a></td></tr>'
+            page.write_text(other + chosen.format(1657), encoding="utf-8")
+            self.assertEqual(recording_sections(recording, book, root), recording["sections"])
+            page.write_text(other + chosen.format(1656), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                recording_sections(recording, book, root)
+
     def test_catalog_matching_accepts_title_articles_and_known_gutenberg_paths(self):
         from inventory import ebook_id
         self.assertEqual(normalize_title("The Clouds"), normalize_title("Clouds"))

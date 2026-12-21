@@ -46,6 +46,172 @@ function button(label, className = '') {
   return node;
 }
 
+function transportIcon(shape) {
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.setAttribute('focusable', 'false');
+  const path = document.createElementNS(icon.namespaceURI, 'path');
+  path.setAttribute('d', shape);
+  icon.append(path);
+  return icon;
+}
+
+function skipControls(dialog, controls, back, forward, seekBy) {
+  const presets = [5, 10, 15, 20, 30];
+  const storageKey = 'classics.reader.skipSeconds';
+  const valid = seconds => Number.isInteger(seconds) && seconds >= 1 && seconds <= 999;
+  let seconds = 5;
+  try {
+    const saved = Number(localStorage.getItem(storageKey));
+    if (valid(saved)) seconds = saved;
+  } catch { /* A restricted browser can still change the interval in this reader. */ }
+
+  const popup = element('div', 'classicReaderSkipPopup');
+  popup.id = 'classicReaderSkipPopup';
+  popup.setAttribute('role', 'dialog');
+  popup.setAttribute('aria-label', 'Skip interval');
+  popup.hidden = true;
+  const close = button('Close skip interval', 'classicReaderSkipClose');
+  close.setAttribute('aria-label', 'Close skip interval');
+  close.replaceChildren(transportIcon('M6 6l12 12M18 6L6 18'));
+  const heading = element('div', 'classicReaderSkipHeading');
+  heading.append(element('span', '', 'Skip interval'), close);
+  const choices = element('div', 'classicReaderSkipChoices');
+  const options = presets.map(value => {
+    const option = button(value + ' seconds');
+    option.addEventListener('click', () => save(value));
+    return option;
+  });
+  const custom = button('Custom');
+  choices.append(...options, custom);
+  const form = element('form', 'classicReaderSkipForm');
+  const field = element('input');
+  field.id = 'classicReaderCustomSeconds';
+  field.type = 'number';
+  field.min = '1';
+  field.max = '999';
+  field.required = true;
+  const label = element('label', '', 'Seconds');
+  label.htmlFor = field.id;
+  const apply = button('Apply');
+  apply.type = 'submit';
+  form.append(label, field, apply);
+  popup.append(heading, choices, form);
+  let opener;
+  let pressTimer;
+  let pressStart;
+  let heldButton;
+
+  const skips = [
+    {control: back, direction: -1, label: 'Back', shape: 'M8 4 4 8l4 4M4 8h10a6 6 0 1 1-5.2 9'},
+    {control: forward, direction: 1, label: 'Forward', shape: 'm16 4 4 4-4 4m4-4H10a6 6 0 1 0 5.2 9'},
+  ];
+  function updateLabels() {
+    for (const skip of skips) {
+      skip.amount.textContent = (skip.direction < 0 ? '−' : '+') + seconds + 's';
+      skip.control.setAttribute('aria-label', skip.label + ' ' + seconds + (seconds === 1 ? ' second' : ' seconds'));
+    }
+    presets.forEach((value, index) => options[index].setAttribute('aria-pressed', String(value === seconds)));
+    custom.setAttribute('aria-pressed', String(!presets.includes(seconds)));
+  }
+  function cancelPress() {
+    clearTimeout(pressTimer);
+    pressStart = undefined;
+  }
+  function dismiss(restoreFocus = true) {
+    cancelPress();
+    if (!opener) return false;
+    const previous = opener;
+    opener = undefined;
+    popup.hidden = true;
+    previous.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) previous.focus({preventScroll:true});
+    return true;
+  }
+  function open(control) {
+    if (control.disabled || opener === control) return;
+    dismiss(false);
+    opener = control;
+    control.parentElement.append(popup);
+    control.setAttribute('aria-expanded', 'true');
+    form.hidden = true;
+    popup.hidden = false;
+    (options[presets.indexOf(seconds)] ?? custom).focus({preventScroll:true});
+  }
+  function save(value) {
+    seconds = value;
+    try { localStorage.setItem(storageKey, String(value)); } catch { /* Keep the session setting. */ }
+    updateLabels();
+    dismiss();
+  }
+
+  close.addEventListener('click', () => dismiss());
+  custom.addEventListener('click', () => {
+    field.value = seconds;
+    form.hidden = false;
+    field.focus();
+    field.select();
+  });
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    if (valid(field.valueAsNumber)) save(field.valueAsNumber);
+  });
+  dialog.addEventListener('pointerdown', event => {
+    if (opener && !(opener.contains(event.target) || popup.contains(event.target))) dismiss(false);
+  }, {capture:true});
+  dialog.addEventListener('focusin', event => {
+    if (opener && !(opener.contains(event.target) || popup.contains(event.target))) dismiss(false);
+  });
+  for (const skip of skips) {
+    const {control, direction, shape} = skip;
+    const anchor = element('div', 'classicReaderSkipAnchor');
+    skip.amount = element('span');
+    control.append(transportIcon(shape), skip.amount);
+    control.title = 'Hold for skip interval · Alt+↓';
+    control.setAttribute('aria-keyshortcuts', 'Alt+ArrowDown');
+    control.setAttribute('aria-haspopup', 'dialog');
+    control.setAttribute('aria-controls', popup.id);
+    control.setAttribute('aria-expanded', 'false');
+    control.replaceWith(anchor);
+    anchor.append(control);
+    control.addEventListener('pointerdown', event => {
+      if (!event.isPrimary || event.button !== 0) return;
+      cancelPress();
+      heldButton = undefined;
+      pressStart = {x:event.clientX, y:event.clientY};
+      pressTimer = setTimeout(() => {
+        heldButton = control;
+        open(control);
+      }, 500);
+    });
+    control.addEventListener('pointermove', event => {
+      if (pressStart && Math.hypot(event.clientX - pressStart.x, event.clientY - pressStart.y) > 10) cancelPress();
+    });
+    for (const name of ['pointerup', 'pointercancel', 'pointerleave']) control.addEventListener(name, cancelPress);
+    control.addEventListener('contextmenu', event => {
+      event.preventDefault();
+      if (event.pointerType !== 'touch') open(control);
+    });
+    control.addEventListener('keydown', event => {
+      if (!event.altKey || event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      open(control);
+    });
+    control.addEventListener('click', event => {
+      if (event.detail && heldButton === control) {
+        heldButton = undefined;
+        return;
+      }
+      dismiss(false);
+      seekBy(direction * seconds);
+    });
+  }
+  controls.append(popup);
+  updateLabels();
+  return dismiss;
+}
+
 function clock(seconds) {
   const whole = Math.floor(seconds || 0);
   return Math.floor(whole / 60) + ':' + String(whole % 60).padStart(2, '0');
@@ -146,11 +312,18 @@ function openReader(edition, opener, requestedPassage) {
   work.append(panel, book);
 
   const transport = element('footer', 'classicReaderTransport');
-  const back = button('−5 s');
-  back.setAttribute('aria-label', 'Back 5 seconds');
-  const play = button('Play', 'classicReaderPlay');
-  const forward = button('+5 s');
-  forward.setAttribute('aria-label', 'Forward 5 seconds');
+  const back = button('', 'classicReaderSkip');
+  const play = button('', 'classicReaderPlay');
+  const forward = button('', 'classicReaderSkip');
+  const playIcon = transportIcon('m8 5 11 7-11 7Z');
+  const pauseIcon = transportIcon('M8 5h3v14H8ZM14 5h3v14h-3Z');
+  function showPlaybackButton(playing) {
+    const label = playing ? 'Pause' : 'Play';
+    play.replaceChildren(playing ? pauseIcon : playIcon);
+    play.setAttribute('aria-label', label);
+    play.title = label;
+  }
+  showPlaybackButton(false);
   const elapsed = element('span', 'classicReaderTime', '0:00');
   const duration = element('span', 'classicReaderTime', '0:00');
   const seek = element('input', 'classicReaderSeek');
@@ -169,8 +342,10 @@ function openReader(edition, opener, requestedPassage) {
   follow.checked = true;
   followLabel.append(follow, ' Follow audio');
   const newNote = button('New note', 'classicReaderNewNote');
+  newNote.prepend(transportIcon('M5 4h14v16H5ZM8 9h8m-8 4h8m-8 4h4'));
   newNote.setAttribute('aria-haspopup', 'dialog');
   controls.append(back, play, forward, newNote);
+  const dismissSkip = skipControls(dialog, controls, back, forward, offset => setTime(audio.currentTime + offset));
   const options = element('details', 'classicReaderOptions');
   options.append(element('summary', '', 'Audio options'), followLabel);
   const extras = element('div', 'classicReaderExtras');
@@ -309,6 +484,10 @@ function openReader(edition, opener, requestedPassage) {
     });
   }
   dialog.addEventListener('cancel', event => {
+    if (dismissSkip()) {
+      event.preventDefault();
+      return;
+    }
     if (!panel.classList.contains('classicReaderPanelOpen')) return;
     event.preventDefault();
     closePhonePanel();
@@ -374,12 +553,12 @@ function openReader(edition, opener, requestedPassage) {
   });
   audio.addEventListener('play', () => {
     audioError.hidden = true;
-    play.textContent = 'Pause';
+    showPlaybackButton(true);
     cancelAnimationFrame(frame);
     tick();
   });
   audio.addEventListener('pause', () => {
-    play.textContent = 'Play';
+    showPlaybackButton(false);
     cancelAnimationFrame(frame);
     sync();
   });
@@ -412,8 +591,6 @@ function openReader(edition, opener, requestedPassage) {
       if (dialog.open) reportAudioError('Playback did not start. Try Play again.');
     }
   });
-  back.addEventListener('click', () => setTime(audio.currentTime - 5));
-  forward.addEventListener('click', () => setTime(audio.currentTime + 5));
   seek.addEventListener('input', () => setTime(seek.valueAsNumber));
   follow.addEventListener('change', () => {
     if (follow.checked && highlighted) book.scrollTop += highlighted.getBoundingClientRect().top - book.getBoundingClientRect().top - 60;
@@ -444,6 +621,7 @@ function openReader(edition, opener, requestedPassage) {
   }
   dialog.addEventListener('close', () => {
     request.abort();
+    dismissSkip(false);
     closeNotes?.();
     audio.pause();
     if (opener?.isConnected && audio.readyState > 0) {

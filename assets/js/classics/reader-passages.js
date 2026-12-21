@@ -10,7 +10,10 @@ export function readerPassage(value) {
     paragraph: value.paragraph,
     piece: value.piece,
     section: typeof value.section === 'string' ? value.section.slice(0, 240) : '',
-    quote: typeof value.quote === 'string' ? value.quote.slice(0, 320) : ''
+    quote: typeof value.quote === 'string' ? value.quote.slice(0, 320) : '',
+    ...(typeof value.time === 'number' && Number.isFinite(value.time) && value.time >= 0 ? {time: value.time} : {}),
+    ...(['primary', 'alternate'].includes(value.voice) ? {voice: value.voice} : {}),
+    ...(Number.isSafeInteger(value.track) && value.track >= 0 ? {track: value.track} : {})
   };
 }
 
@@ -21,5 +24,8 @@ export function passageHref(value) {
     reader: valid.edition, revision: valid.revision, part: valid.part,
     paragraph: valid.paragraph, piece: valid.piece
   });
+  for (const key of ['time', 'voice', 'track']) {
+    if (valid[key] !== undefined) query.set(key, String(valid[key]));
+  }
   return '?' + query.toString();
 }

@@ -1,4 +1,5 @@
 import {readerPassage} from './reader-passages.js';
+import {createAudiobookProgress} from './audiobook-progress.js';
 
 const editions = new Map([
   ['apology', {
@@ -28,9 +29,6 @@ export function loadReaderCatalog() {
     .catch(() => {});
   return catalogRequest;
 }
-// Temporary playback belongs to this rendered work control. A fresh work
-// view or a profile reset starts a new session without touching saved progress.
-const lastPosition = new WeakMap();
 let activeReader;
 
 function element(tag, className, text) {
@@ -218,7 +216,7 @@ function clock(seconds) {
 }
 
 // Find the most recent cue. Silence, omissions and front matter have no cue.
-export function cueAt(cues, time) {
+function cueIndex(cues, time) {
   let left = 0;
   let right = cues.length;
   while (left < right) {
@@ -226,7 +224,11 @@ export function cueAt(cues, time) {
     if (cues[mid][0] <= time) left = mid + 1;
     else right = mid;
   }
-  const cue = cues[left - 1];
+  return left - 1;
+}
+
+export function cueAt(cues, time) {
+  const cue = cues[cueIndex(cues, time)];
   return cue && time < cue[1] ? cue[2] : null;
 }
 
@@ -254,13 +256,49 @@ function openReader(edition, opener, requestedPassage) {
   const panel = element('aside', 'classicReaderPanel');
   panel.id = 'classicReaderPanel';
   panel.setAttribute('aria-label', 'Book information');
-  const picker = element('select', 'classicReaderPanelPicker');
+  const picker = element('div', 'classicReaderPanelTabs');
+  picker.setAttribute('role', 'tablist');
   picker.setAttribute('aria-label', 'Book panel view');
-  picker.append(new Option('Overview', 'overview'), new Option('Contents', 'contents'));
   const overview = element('div', 'classicReaderOverview');
-  const chapterList = element('nav', 'classicReaderChapterList');
-  chapterList.setAttribute('aria-label', 'Contents');
-  chapterList.hidden = true;
+  const chapterList = element('div', 'classicReaderChapterList');
+  const tabs = [
+    ['Overview', overview, 'M3 5h18v14H3Zm5 0v14m4-10h5m-5 4h5'],
+    ['Contents', chapterList, 'M9 6h12M9 12h12M9 18h12M3 6h1m-1 6h1m-1 6h1']
+  ].map(([label, target, shape]) => {
+    const tab = button(label);
+    tab.prepend(transportIcon(shape));
+    tab.id = 'classicReaderTab' + label;
+    target.id = 'classicReaderPanel' + label;
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', target.id);
+    target.setAttribute('role', 'tabpanel');
+    target.setAttribute('aria-labelledby', tab.id);
+    target.tabIndex = 0;
+    picker.append(tab);
+    return {tab, target};
+  });
+  function selectTab(index, focus = false) {
+    tabs.forEach(({tab, target}, position) => {
+      const selected = index === position;
+      tab.setAttribute('aria-selected', String(selected));
+      tab.tabIndex = selected ? 0 : -1;
+      target.hidden = !selected;
+      if (selected && focus) tab.focus();
+    });
+  }
+  tabs.forEach(({tab}, index) => {
+    tab.addEventListener('click', () => selectTab(index));
+    tab.addEventListener('keydown', event => {
+      let next;
+      if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = tabs.length - 1;
+      else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') next = (index + 1) % tabs.length;
+      else return;
+      event.preventDefault();
+      selectTab(next, true);
+    });
+  });
+  selectTab(0);
   panel.append(picker, overview, chapterList);
   const workKey = opener?.closest('.workRow')?.dataset.workkey;
   const work = element('div', 'classicReaderWork');
@@ -274,16 +312,13 @@ function openReader(edition, opener, requestedPassage) {
     if (panel.classList.contains('classicReaderPanelOpen')) { closePhonePanel(); return; }
     panel.classList.add('classicReaderPanelOpen');
     panelButton.setAttribute('aria-expanded', 'true');
-    picker.focus();
-  });
-  picker.addEventListener('change', () => {
-    overview.hidden = picker.value !== 'overview';
-    chapterList.hidden = picker.value !== 'contents';
+    picker.querySelector('[aria-selected="true"]').focus();
   });
   let siteContext;
   const siteReady = import('./reader-site-context.js').then(module => {
     if (!dialog.open) return;
     siteContext = module;
+    updateBookmark();
     let attempts = 0;
     const show = () => {
       if (!dialog.open) return;
@@ -341,11 +376,12 @@ function openReader(edition, opener, requestedPassage) {
   follow.type = 'checkbox';
   follow.checked = true;
   followLabel.append(follow, ' Follow audio');
-  const newNote = button('New note', 'classicReaderNewNote');
-  newNote.prepend(transportIcon('M5 4h14v16H5ZM8 9h8m-8 4h8m-8 4h4'));
-  newNote.setAttribute('aria-haspopup', 'dialog');
-  controls.append(back, play, forward, newNote);
-  const dismissSkip = skipControls(dialog, controls, back, forward, offset => setTime(audio.currentTime + offset));
+  const bookmark = button('Bookmark', 'classicReaderNewNote');
+  bookmark.prepend(transportIcon('M6 4h12v16l-6-4-6 4Z'));
+  bookmark.setAttribute('aria-haspopup', 'dialog');
+  bookmark.disabled = true;
+  controls.append(back, play, forward, bookmark);
+  const dismissSkip = skipControls(dialog, controls, back, forward, offset => seekTo(audio.currentTime + offset));
   const options = element('details', 'classicReaderOptions');
   options.append(element('summary', '', 'Audio options'), followLabel);
   const extras = element('div', 'classicReaderExtras');
@@ -360,15 +396,15 @@ function openReader(edition, opener, requestedPassage) {
   const dock = element('div', 'classicReaderDock');
   dock.append(controls, timeline, extras);
   transport.append(dock, audioError);
-  const audio = element('audio');
-  audio.preload = 'metadata';
-  dialog.append(header, work, transport, audio);
+  const players = [element('audio'), element('audio')];
+  for (const player of players) player.preload = 'metadata';
+  let audio = players[0];
+  audio.dataset.current = '';
+  dialog.append(header, work, transport, ...players);
 
   const cues = [];
   const sections = [];
-  const account = window.firebaseAuth?.currentUser?.uid ?? 'guest';
-  const stored = lastPosition.get(opener);
-  const previous = stored?.account === account ? stored : null;
+  let progress;
   let pendingTime;
   let highlighted = null;
   let frame;
@@ -382,9 +418,29 @@ function openReader(edition, opener, requestedPassage) {
   let primaryURL;
   let resumePlayback = false;
   let speechEnd = Infinity;
+  let positionChanged = false;
+  let lastLocalSave = 0;
+  let currentSection = -1;
+  let switchingPassage;
 
   function playLoaded() {
     audio.play().catch(() => reportAudioError('Choose Play to continue listening.'));
+  }
+  function audioReady() {
+    if (!Number.isFinite(audio.duration)) return;
+    seek.max = String(audio.duration);
+    duration.textContent = clock(audio.duration);
+    setTime(pendingTime ?? audio.currentTime);
+    pendingTime = undefined;
+    switchingPassage = undefined;
+    playable(true);
+    audioError.hidden = true;
+    if (resumePlayback) {
+      resumePlayback = false;
+      playLoaded();
+    }
+    warmOtherVoice();
+    recordPosition();
   }
   function applyVoice(track, time, playing) {
     alternativeTrack = track;
@@ -401,37 +457,90 @@ function openReader(edition, opener, requestedPassage) {
     }
     highlighted?.classList.remove('classicReaderSpoken');
     highlighted = null;
-    if (audio.src === url && Number.isFinite(audio.duration)) {
-      setTime(time);
-      if (playing && audio.paused) playLoaded();
-    } else {
-      audio.pause();
-      playable(false);
-      audioError.hidden = true;
-      pendingTime = time;
-      resumePlayback = playing;
-      audio.src = url;
-      play.disabled = false;
+    const previousAudio = audio;
+    if (audio.src !== url) {
+      audio = players.find(player => player.src === url) ??
+        (previousAudio.hasAttribute('src') ? players.find(player => player !== previousAudio) : previousAudio);
+      delete previousAudio.dataset.current;
+      audio.dataset.current = '';
+      if (previousAudio !== audio) previousAudio.pause();
+      cancelAnimationFrame(frame);
+      if (audio.src !== url) audio.src = url;
     }
+    pendingTime = time;
+    resumePlayback = playing;
+    if (audio.readyState >= 1) {
+      audioReady();
+      return;
+    }
+    playable(false);
+    play.disabled = false;
+    showPlaybackButton(playing);
+    if (previousAudio !== audio) reportAudioError('Loading narrator…');
+  }
+  function matchPassage(entry, piece, asAlternate) {
+    for (let distance = 0; distance < entry.words.length; distance++) {
+      for (const i of distance ? [piece - distance, piece + distance] : [piece]) {
+        const word = entry.words[i];
+        if (!word) continue;
+        const match = asAlternate ? alternate.cues[entry.index][i]
+          : word.start == null ? null : [0, word.start];
+        if (match) return match;
+      }
+    }
+    return null;
   }
   function alignToPassage(target, playing, scroll = true) {
     const entry = paragraphs[target.paragraph];
     if (!entry) return false;
-    const piece = Math.min(target.piece, entry.words.length - 1);
-    let match = null;
-    for (let distance = 0; distance < entry.words.length && !match; distance++) {
-      for (const i of [piece - distance, piece + distance]) {
-        const word = entry.words[i];
-        if (!word) continue;
-        match = alternateActive ? alternate.cues[entry.index][i]
-          : word.start == null ? null : [0, word.start];
-        if (match) break;
-      }
+    const piece = Math.max(0, Math.min(target.piece, entry.words.length - 1));
+    let match = matchPassage(entry, piece, alternateActive);
+    for (let distance = 1; !match && distance < paragraphs.length; distance++) {
+      const before = paragraphs[entry.index - distance];
+      const after = paragraphs[entry.index + distance];
+      if (before?.sectionIndex !== entry.sectionIndex && after?.sectionIndex !== entry.sectionIndex) break;
+      if (before?.sectionIndex === entry.sectionIndex) match = matchPassage(before, before.words.length - 1, alternateActive);
+      if (!match && after?.sectionIndex === entry.sectionIndex) match = matchPassage(after, 0, alternateActive);
     }
-    const [track, time] = match ?? [0, alternateActive ? alternate.tracks[0].speechStart : 0];
-    applyVoice(track, time, playing);
+    const [track, time] = match ?? [0, alternateActive ? alternate.tracks[0].speechStart : sections[entry.sectionIndex].start];
+    const sameRecording = target.voice === (alternateActive ? 'alternate' : 'primary') && Number.isFinite(target.time) &&
+      (alternateActive ? !!alternate.tracks[target.track] : target.track === 0);
+    applyVoice(sameRecording ? target.track : track, sameRecording ? target.time : time, playing);
+    if (!edition.parts) activeChapter(entry.sectionIndex);
     if (scroll) book.scrollTop += (entry.words[piece]?.node ?? entry.node).getBoundingClientRect().top - book.getBoundingClientRect().top - 38;
     return true;
+  }
+  function timedPosition() {
+    const word = cues[Math.max(0, cueIndex(cues, audio.currentTime))]?.[2];
+    const paragraph = Number(word?.closest('p').dataset.paragraph ?? 0);
+    return {part: activePart, paragraph, piece: Number(word?.dataset.piece ?? 0),
+      time: audio.currentTime, voice: alternateActive ? 'alternate' : 'primary', track: alternativeTrack};
+  }
+  function recordPosition(immediate = false) {
+    if (!positionChanged || pendingTime !== undefined || audio.readyState < 1) return;
+    const now = Date.now();
+    if (!immediate && now - lastLocalSave < 2500) return;
+    lastLocalSave = now;
+    progress?.save(timedPosition(), {immediate});
+  }
+  function seekTo(time) {
+    positionChanged = true;
+    setTime(time);
+    warmOtherVoice(true);
+    lastLocalSave = 0;
+    recordPosition();
+  }
+  function warmOtherVoice(refresh = false) {
+    if (!alternate || navigator.connection?.saveData) return;
+    const position = timedPosition();
+    const entry = paragraphs[position.paragraph];
+    if (!entry) return;
+    const [track, time] = alternateActive ? matchPassage(entry, position.piece, false) ?? [0, 0]
+      : matchPassage(entry, position.piece, true) ?? [0, alternate.tracks[0].speechStart];
+    const url = alternateActive ? primaryURL : alternate.tracks[track].audio;
+    const standby = players.find(player => player !== audio);
+    if (standby.src !== url) standby.src = url;
+    else if (refresh && standby.readyState >= 1 && Math.abs(standby.currentTime - time) > 30) standby.currentTime = time;
   }
   function advanceVoice() {
     const next = alternate.tracks[alternativeTrack + 1];
@@ -440,12 +549,14 @@ function openReader(edition, opener, requestedPassage) {
   }
   voice.addEventListener('change', () => {
     if (!alternate) return;
-    const ambient = highlighted?.isConnected ? {
-      paragraph: Number(highlighted.closest('p').dataset.paragraph), piece: Number(highlighted.dataset.piece)
-    } : currentPassage();
+    const ambient = pendingTime === undefined ? timedPosition() : switchingPassage;
     const playing = !audio.paused || resumePlayback;
     alternateActive = voice.value === 'alternate';
-    if (ambient) alignToPassage(ambient, playing, false);
+    if (ambient) {
+      switchingPassage = ambient;
+      positionChanged = true;
+      alignToPassage({...ambient, voice: null}, playing);
+    }
   });
 
   function currentPassage() {
@@ -475,14 +586,24 @@ function openReader(edition, opener, requestedPassage) {
       readerPassage: currentPassage()
     };
   }
-  for (const [trigger, draft] of [[openNotes, false], [newNote, true]]) {
-    trigger.addEventListener('click', async () => {
-      const snapshot = currentPassage();
-      await siteReady;
-      if (!dialog.open || !siteContext) return;
-      closeNotes = siteContext.showReaderNotes(() => ({...noteContext(), readerPassage: snapshot}), trigger, draft);
-    });
+  function updateBookmark() {
+    bookmark.disabled = !siteContext || !paragraphs.length || audio.readyState < 1 || pendingTime !== undefined;
   }
+  openNotes.addEventListener('click', async () => {
+    const snapshot = currentPassage();
+    await siteReady;
+    if (!dialog.open || !siteContext) return;
+    closeNotes = siteContext.showReaderNotes(() => ({...noteContext(), readerPassage: snapshot}), openNotes, false);
+  });
+  bookmark.addEventListener('click', () => {
+    const position = timedPosition();
+    const entry = paragraphs[position.paragraph];
+    if (!entry || !siteContext) return;
+    const snapshot = readerPassage({...position, edition: edition.id, revision: edition.revision,
+      section: entry.title, quote: entry.node.textContent.trim()});
+    recordPosition(true);
+    closeNotes = siteContext.showReaderNotes(() => ({...noteContext(), readerPassage: snapshot}), bookmark, 'bookmark');
+  });
   dialog.addEventListener('cancel', event => {
     if (dismissSkip()) {
       event.preventDefault();
@@ -504,6 +625,7 @@ function openReader(edition, opener, requestedPassage) {
       elapsed.textContent = displayTime;
     }
     const current = cueAt(cues, time);
+    if (current && !edition.parts) activeChapter(paragraphs[Number(current.closest('p').dataset.paragraph)].sectionIndex);
     if (current === highlighted) return;
     highlighted?.classList.remove('classicReaderSpoken');
     highlighted = current;
@@ -537,50 +659,64 @@ function openReader(edition, opener, requestedPassage) {
 
   function playable(enabled) {
     for (const control of [play, back, forward, seek]) control.disabled = !enabled;
+    voice.disabled = !enabled && !switchingPassage;
+    if (enabled) updateBookmark();
+    else bookmark.disabled = true;
   }
   playable(false);
-  audio.addEventListener('loadedmetadata', () => {
-    if (!Number.isFinite(audio.duration)) return;
-    seek.max = String(audio.duration);
-    duration.textContent = clock(audio.duration);
-    setTime(pendingTime ?? 0);
-    pendingTime = undefined;
-    playable(true);
-    if (resumePlayback) {
-      resumePlayback = false;
-      playLoaded();
+  function onAudio(name, handle) {
+    for (const player of players) {
+      player.addEventListener(name, () => { if (audio === player && dialog.open) handle(); });
     }
+  }
+  onAudio('loadedmetadata', audioReady);
+  for (const player of players) player.addEventListener('loadedmetadata', () => {
+    if (audio !== player && dialog.open) warmOtherVoice(true);
   });
-  audio.addEventListener('play', () => {
+  onAudio('play', () => {
+    positionChanged = true;
     audioError.hidden = true;
     showPlaybackButton(true);
     cancelAnimationFrame(frame);
     tick();
   });
-  audio.addEventListener('pause', () => {
+  onAudio('pause', () => {
+    if (pendingTime !== undefined) return;
     showPlaybackButton(false);
     cancelAnimationFrame(frame);
     sync();
+    recordPosition(true);
   });
-  audio.addEventListener('ended', () => {
+  onAudio('ended', () => {
     sync();
+    recordPosition(true);
     if (alternateActive) { advanceVoice(); return; }
     const next = edition.parts?.[activePart + 1];
     if (next && next.position === edition.parts[activePart].position + 1) {
       void loadBook(activePart + 1, undefined, true);
     }
   });
-  audio.addEventListener('seeked', () => sync());
+  onAudio('seeked', () => sync());
+  onAudio('timeupdate', () => {
+    if (audio.paused) return;
+    recordPosition();
+    warmOtherVoice();
+  });
   function reportAudioError(message) {
     audioError.textContent = message;
     audioError.hidden = false;
   }
-  audio.addEventListener('error', () => {
+  onAudio('error', () => {
     if (!audio.getAttribute('src')) return;
     playable(false);
     reportAudioError('The audio could not load. You can keep reading or reopen the reader to retry.');
   });
   play.addEventListener('click', async () => {
+    if (pendingTime !== undefined && audio.readyState < 1) {
+      resumePlayback = !resumePlayback;
+      showPlaybackButton(resumePlayback);
+      return;
+    }
     if (!audio.paused) {
       audio.pause();
       return;
@@ -591,7 +727,8 @@ function openReader(edition, opener, requestedPassage) {
       if (dialog.open) reportAudioError('Playback did not start. Try Play again.');
     }
   });
-  seek.addEventListener('input', () => setTime(seek.valueAsNumber));
+  seek.addEventListener('input', () => seekTo(seek.valueAsNumber));
+  seek.addEventListener('change', () => recordPosition(true));
   follow.addEventListener('change', () => {
     if (follow.checked && highlighted) book.scrollTop += highlighted.getBoundingClientRect().top - book.getBoundingClientRect().top - 60;
   });
@@ -600,6 +737,7 @@ function openReader(edition, opener, requestedPassage) {
       const chapter = button(title);
       chapter.addEventListener('click', () => {
         closePhonePanel();
+        positionChanged = true;
         activeChapter(index);
         if (edition.parts) {
           void loadBook(index);
@@ -608,24 +746,28 @@ function openReader(edition, opener, requestedPassage) {
         const section = sections[index];
         if (!section) return;
         if (alternateActive) alignToPassage({paragraph: section.paragraph, piece: 0}, !audio.paused, false);
-        else setTime(section.start);
+        else seekTo(section.start);
         book.scrollTop += section.heading.getBoundingClientRect().top - book.getBoundingClientRect().top - 18;
       });
       return chapter;
     }));
   }
   function activeChapter(index) {
+    if (currentSection === index) return;
+    currentSection = index;
     for (const [i, chapter] of [...chapterList.children].entries()) {
       chapter.setAttribute('aria-current', String(i === index));
     }
   }
   dialog.addEventListener('close', () => {
+    recordPosition(true);
     request.abort();
     dismissSkip(false);
     closeNotes?.();
-    audio.pause();
-    if (opener?.isConnected && audio.readyState > 0) {
-      lastPosition.set(opener, {account, time: audio.currentTime, activePart, alternateActive, passage: currentPassage()});
+    for (const player of players) {
+      player.pause();
+      player.removeAttribute('src');
+      player.load();
     }
     cancelAnimationFrame(frame);
     dialog.remove();
@@ -633,6 +775,11 @@ function openReader(edition, opener, requestedPassage) {
     if (opener?.isConnected) opener.focus({preventScroll: true});
     else document.querySelector('.subhead .tabOn')?.focus({preventScroll: true});
   }, {once: true});
+  window.addEventListener('pagehide', () => recordPosition(true), {signal: request.signal});
+  window.addEventListener('online', () => { void progress?.flush(); }, {signal: request.signal});
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) recordPosition(true);
+  }, {signal:request.signal});
 
   function credit(label, url) {
     const link = element('a', '', label);
@@ -646,15 +793,21 @@ function openReader(edition, opener, requestedPassage) {
     const sequence = ++loadSequence;
     const part = edition.parts?.[partIndex];
     activePart = partIndex;
-    audio.pause();
-    audio.removeAttribute('src');
-    audio.load();
+    pendingTime = resumeTime ?? 0;
+    for (const player of players) {
+      player.pause();
+      player.removeAttribute('src');
+      player.load();
+    }
+    cancelAnimationFrame(frame);
+    showPlaybackButton(false);
     audioError.hidden = true;
     playable(false);
     seek.max = '0';
     duration.textContent = '0:00';
-    pendingTime = resumeTime;
     resumePlayback = false;
+    switchingPassage = undefined;
+    currentSection = -1;
     highlighted = null;
     cues.length = 0;
     sections.length = 0;
@@ -668,7 +821,7 @@ function openReader(edition, opener, requestedPassage) {
       const response = await fetch(url, {signal: request.signal});
       if (!response.ok) throw new Error('Book request failed');
       const data = await response.json();
-      if (edition.alternate) {
+      if (edition.alternate && !alternate) {
         try {
           const response = await fetch(new URL(edition.alternate.file, url), {signal: request.signal});
           if (response.ok) {
@@ -683,7 +836,7 @@ function openReader(edition, opener, requestedPassage) {
       }
       if (!dialog.open || sequence !== loadSequence) return;
       const fragment = document.createDocumentFragment();
-      for (const section of data.sections) {
+      for (const [sectionIndex, section] of data.sections.entries()) {
         const heading = element('h3', '', section.title);
         sections.push({heading, start: section.start, paragraph: paragraphs.length});
         fragment.append(heading);
@@ -697,7 +850,7 @@ function openReader(edition, opener, requestedPassage) {
             paragraph.append(word);
             return {node: word, start, end};
           });
-          paragraphs.push({node: paragraph, index, words: rendered, title: section.title});
+          paragraphs.push({node: paragraph, index, words: rendered, title: section.title, sectionIndex});
           fragment.append(paragraph);
         }
       }
@@ -711,7 +864,7 @@ function openReader(edition, opener, requestedPassage) {
       if (!edition.parts) showChapters(data.sections.map(section => section.title));
       activeChapter(partIndex);
       primaryURL = new URL(data.audio, url).href;
-      alternateActive = Boolean(alternate && (previous?.alternateActive ?? true));
+      alternateActive = Boolean(alternate && target?.voice !== 'primary');
       voice.hidden = !alternate;
       voice.value = alternateActive ? 'alternate' : 'primary';
       const start = alternateActive ? alternate.tracks[0].speechStart : part ? data.sections[0].start : 0;
@@ -727,9 +880,26 @@ function openReader(edition, opener, requestedPassage) {
   document.body.append(dialog);
   dialog.showModal();
   if (edition.parts) showChapters(edition.parts.map(part => part.group + ' · ' + part.title));
-  const target = requestedPassage ?? (edition.alternate ? previous?.passage : null);
-  const partIndex = target?.part ?? previous?.activePart ?? 0;
-  void loadBook(partIndex < (edition.parts?.length ?? 1) ? partIndex : 0, previous?.time, false, target);
+  async function restoreReader() {
+    const auth = window.firebaseAuth;
+    if (auth && !auth.currentUser && window.firebaseOnAuthStateChanged) {
+      await new Promise(resolve => {
+        let stop;
+        const finish = () => { clearTimeout(timer); stop?.(); resolve(); };
+        const timer = setTimeout(finish, 1000);
+        stop = window.firebaseOnAuthStateChanged(auth, finish, finish);
+      });
+    }
+    if (!dialog.open) return;
+    progress = createAudiobookProgress(edition);
+    const stored = requestedPassage ? null : await progress.restore();
+    if (!dialog.open || loadSequence > 0) return;
+    const target = requestedPassage ?? stored;
+    const partIndex = target?.part ?? 0;
+    if (partIndex >= (edition.parts?.length ?? 1)) void loadBook();
+    else void loadBook(partIndex, undefined, false, target);
+  }
+  void restoreReader();
 }
 
 export function mountReaderButtons() {
@@ -768,7 +938,9 @@ export function openLinkedReader() {
     const target = params.has('paragraph') && params.get('revision') === edition.revision
       ? readerPassage({
         edition: id, revision: params.get('revision'), part: Number(params.get('part')),
-        paragraph: Number(params.get('paragraph')), piece: Number(params.get('piece'))
+        paragraph: Number(params.get('paragraph')), piece: Number(params.get('piece')),
+        time: params.has('time') ? Number(params.get('time')) : undefined,
+        voice: params.get('voice'), track: params.has('track') ? Number(params.get('track')) : undefined
       }) : null;
     openReader(edition, undefined, target);
   }

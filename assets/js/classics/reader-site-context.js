@@ -3,7 +3,7 @@ import {
   getCardPillData, handleReadingStageCheckboxChangeEvent, renderReadingStageChecklist
 } from './reader-progress.js';
 import { closeDrawer, openDrawer, openHomePlanReading } from './reader-routes.js';
-import { startNewNote } from './writing-desks.js';
+import { startBookmarkNote, startNewNote } from './writing-desks.js';
 
 export function readerWork(edition, key) {
   const sameWork = item => (item.author + '|' + item.work.title).toLowerCase() === edition.key;
@@ -67,6 +67,7 @@ export function showReaderNotes(context, opener, draft) {
   const drawer = document.getElementById('notesDrawer');
   const panel = document.createElement('dialog');
   panel.className = 'classicReaderNotesHost';
+  if (draft === 'bookmark') panel.classList.add('classicReaderBookmarkHost');
   panel.setAttribute('aria-label', 'Classics Notes');
   const mounted = ['overlay', 'notesDrawer', 'alertModal', 'confirmModal'].map(id => {
     const node = document.getElementById(id);
@@ -118,7 +119,8 @@ export function showReaderNotes(context, opener, draft) {
       closeDrawer();
     }
   }, true);
-  if (draft) startNewNote(context());
+  if (draft === 'bookmark') startBookmarkNote(context());
+  else if (draft) startNewNote(context());
   else drawer.querySelector('#closeNotesBtn').focus();
   return () => { if (panel.open) closeDrawer(); };
 }

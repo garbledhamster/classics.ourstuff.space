@@ -124,7 +124,12 @@ test('original Classics content, pages, panels, controls and requests are preser
     assert.deepEqual(manifest.protectedModules.map(item => item.path.split('/').at(-1)).sort(), expected);
     for (const item of manifest.protectedModules) assert.equal(hash(item.path), item.sha256, `Protected runtime/storage changed: ${item.path}`);
     assert.equal(manifest.firebaseBridge.module, 'index.html');
-    assert.ok(read('index.html').includes(manifest.firebaseBridge.source), 'Firebase inline bridge changed');
+    const interfaceEntry = read('index.html');
+    assert.ok(interfaceEntry.includes('window.firestoreRunTransaction = runTransaction;'), 'Missing audiobook progress transaction bridge');
+    const priorBridge = interfaceEntry
+      .replace('query, runTransaction, serverTimestamp', 'query, serverTimestamp')
+      .replace('    window.firestoreRunTransaction = runTransaction;\n', '');
+    assert.ok(priorBridge.includes(manifest.firebaseBridge.source), 'Existing Firebase inline bridge changed');
   });
 
   await t.test('every recorded loader retains exact request construction, defaults and fallbacks', () => {

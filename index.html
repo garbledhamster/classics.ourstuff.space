@@ -44,7 +44,7 @@
   <script type="module">
     import { initializeApp } from 'https://www.gstatic.com/firebasejs/9.22.0/firebase-app.js';
     import { createUserWithEmailAndPassword, EmailAuthProvider, fetchSignInMethodsForEmail, getAuth, GoogleAuthProvider, linkWithCredential, linkWithPopup, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut, updateProfile } from 'https://www.gstatic.com/firebasejs/9.22.0/firebase-auth.js';
-    import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, getFirestore, orderBy, query, serverTimestamp, setDoc, where } from 'https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore.js';
+    import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, getFirestore, orderBy, query, runTransaction, serverTimestamp, setDoc, where } from 'https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore.js';
 
     
     // Firebase configuration
@@ -80,6 +80,7 @@
     window.firestoreCollection = collection;
     window.firestoreDoc = doc;
     window.firestoreSetDoc = setDoc;
+    window.firestoreRunTransaction = runTransaction;
     window.firestoreGetDoc = getDoc;
     window.firestoreGetDocs = getDocs;
     window.firestoreDeleteDoc = deleteDoc;
@@ -128,7 +129,7 @@
   <link rel="stylesheet" href="assets/css/utils.css">
   <link rel="stylesheet" href="assets/css/dark-mode.css">
   <link rel="stylesheet" href="assets/css/study-workspace.css?v=8465e888afc34052">
-  <link rel="stylesheet" href="assets/css/audiobook-reader.css?v=e69b5654ce4034dd">
+  <link rel="stylesheet" href="assets/css/audiobook-reader.css?v=15763b400c39965f">
 </head>
 
 <body>
@@ -935,7 +936,7 @@
 
   <!-- App Scripts -->
   <script type="module" src="assets/js/main.js"></script>
-  <script type="module" src="assets/js/classics/study-shell.js?v=033f3b3117c1fec3"></script>
+  <script type="module" src="assets/js/classics/study-shell.js?v=c9fc20fe309f4e99"></script>
 
 </body>
 </html>

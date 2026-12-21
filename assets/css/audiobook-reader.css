@@ -76,9 +76,25 @@
   border-inline-end: 1px solid var(--reader-edge);
   background: var(--reader-chrome);
 }
-.classicReaderPanelPicker, .classicReaderContents { width: 100%; }
-.classicReaderPanel .classicReaderPanelPicker,
-.classicReaderPanel .classicReaderContents { border-color: var(--reader-edge); }
+.classicReaderPanelTabs { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--reader-edge); }
+.classicReaderPanelTabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border-bottom: 2px solid transparent;
+}
+.classicReaderPanelTabs button[aria-selected="true"] { border-bottom-color: currentColor; }
+.classicReaderPanelTabs svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .classicReaderOverview { padding: 7px 2px; font: 500 13px/1.45 Inter, system-ui, sans-serif; }
 .classicReaderOverview h2 { font: 600 24px/1 Newsreader, Georgia, serif; margin: 13px 0 6px; }
 .classicReaderOverview h3 { font: 600 18px/1.15 Newsreader, Georgia, serif; margin: 15px 0 6px; }
@@ -255,6 +271,7 @@
   overflow: hidden;
 }
 .classicReaderNotesHost::backdrop { background: transparent; }
+.classicReaderBookmarkHost .drawer { transition: none; }
 #editReaderPassage[hidden] { display: none; }
 
 @media (max-width: 800px) {

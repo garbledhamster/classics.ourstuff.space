@@ -279,6 +279,14 @@ function noteItemHtml(n){
 
 let editingPassage = null;
 
+function audioTimestamp(time) {
+  if (typeof time !== "number" || !Number.isFinite(time) || time < 0) return "";
+  const seconds = Math.floor(time);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  return (hours ? hours + ":" + String(minutes).padStart(2, "0") : String(minutes)) + ":" + String(seconds % 60).padStart(2, "0");
+}
+
 function showReaderPassage(value) {
   editingPassage = readerPassage(value);
   const block = $("#editReaderPassage");
@@ -286,6 +294,8 @@ function showReaderPassage(value) {
   if (!editingPassage) return;
   $("#editReaderQuote").textContent = editingPassage.quote.length > 160 ? editingPassage.quote.slice(0, 159).trimEnd() + "…" : editingPassage.quote;
   $("#editReaderLink").href = passageHref(editingPassage);
+  const timestamp = audioTimestamp(editingPassage.time);
+  $("#editReaderLink").textContent = timestamp ? `Open passage · ${timestamp}` : "Open passage";
 }
 
 function showEditor(){
@@ -315,6 +325,29 @@ function startNewNote(ctx){
   $("#editMeta").textContent = "New note — not saved yet.";
   showEditor();
   $("#editTitle").focus();
+}
+
+function startBookmarkNote(ctx){
+  const passage = readerPassage(ctx.readerPassage);
+  const timestamp = audioTimestamp(passage?.time);
+  const now = nowIso();
+  const note = {
+    id: uid(),
+    title: [ctx.book_tag || "Reading", "Bookmark", timestamp].filter(Boolean).join(" — "),
+    book_tag: ctx.book_tag || "",
+    year: ctx.year ? Number(ctx.year) : null,
+    author: ctx.author || "",
+    selection: [ctx.selection, passage?.section, timestamp].filter(Boolean).join(" · "),
+    body: "",
+    note_type: [DEFAULT_NOTE_TYPE],
+    ...(passage ? {readerPassage: passage} : {}),
+    created_at: now,
+    updated_at: now
+  };
+  state.notes.unshift(note);
+  saveNotes(state.notes);
+  renderNotesList();
+  startEditNote(note.id);
 }
 
 function startEditNote(id){
@@ -1415,6 +1448,7 @@ export {
   saveEditorNote,
   setCheckGroupValues,
   startEditNote,
+  startBookmarkNote,
   startNewNote,
   toggleNoteSelectMode
 };

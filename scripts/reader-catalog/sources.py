@@ -34,14 +34,15 @@ def fetch(url, target, max_bytes):
                 origin == "archive.org" and final.hostname.endswith(".archive.org")
             )):
                 raise ValueError("Source redirected outside its approved provider")
+            declared = response.headers.get("Content-Length")
             size = 0
             while chunk := response.read(256 * 1024):
                 size += len(chunk)
                 if size > max_bytes:
                     raise ValueError("Source exceeds the per-file download limit")
                 out.write(chunk)
-        if not size:
-            raise ValueError("Source returned an empty file")
+        if not size or (declared and size != int(declared)):
+            raise ValueError("Source returned an empty or incomplete file")
         temp.replace(target)
     finally:
         temp.unlink(missing_ok=True)
@@ -100,27 +101,43 @@ def tracks(book, root):
     identifier = book["gutenberg"]
     text = fetch(f"{MIRROR}{identifier}/pg{identifier}.txt", root / "sources" / f"pg{identifier}.txt", 12 * 1024**2)
     text = text.read_text(encoding="utf-8-sig")
-    body = text.split("*** START OF THE PROJECT GUTENBERG EBOOK ", 1)[1].split("\n", 1)[1]
-    body = body.split("*** END OF THE PROJECT GUTENBERG EBOOK ", 1)[0]
+    _, begin, body = text.partition("*** START OF THE PROJECT GUTENBERG EBOOK ")
+    body, end, _ = body.partition("*** END OF THE PROJECT GUTENBERG EBOOK ")
+    if not begin or not end:
+        raise ValueError("The Gutenberg file has missing start or end markers")
+    body = body.split("\n", 1)[1]
     sections = recording["sections"]
-    front_start = body.index(book["start"])
-    body_start = book.get("bodyStart")
-    body_end = book.get("bodyEnd")
-    story = body[body.index(body_start, front_start):] if body_start else body
-    if body_end:
-        story = story[:story.index(body_end)]
-    pattern = book.get("headings") or rf"^Chapter {book['number']}\.([IVXLCDM]+)\.[ \t]*$"
-    headings = list(re.finditer(pattern, story, flags=re.M))
-    if [m[1] for m in headings] != [roman(i) for i in range(1, len(headings)+1)]:
-        raise ValueError("Gutenberg headings are not consecutive")
-    if len(headings) + 1 != len(sections):
-        raise ValueError("The Gutenberg chapter and LibriVox track counts differ")
-    front_end = body.index(book["frontEnd"], front_start) if book.get("frontEnd") else headings[0].start()
-    chunks = [paragraphs(body[front_start:front_end])]
-    chunks += [paragraphs(story[head.start():headings[i+1].start() if i+1<len(headings) else len(story)])
-               for i, head in enumerate(headings)]
+    if book.get("recordedTitle"):
+        sections = [track for track in sections if track["title"] == book["recordedTitle"]]
+        if len(sections) != 1:
+            raise ValueError("Cannot identify the exact assigned LibriVox section")
+        first, last = book["start"], book["bodyEnd"]
+        if body.count(first) != 1 or body.count(last) != 1:
+            raise ValueError("The exact Gutenberg selection boundaries are ambiguous")
+        chunks = [paragraphs(body[body.index(first):body.index(last)])]
+        first_number = int(sections[0]["section_number"])
+    else:
+        has_front = book.get("front", True)
+        front_start = body.index(book["start"]) if has_front else 0
+        body_start = book.get("bodyStart")
+        story = body[body.index(body_start, front_start):] if body_start else body
+        if book.get("bodyEnd"):
+            story = story[:story.index(book["bodyEnd"])]
+        pattern = book.get("headings") or rf"^Chapter {book['number']}\.([IVXLCDM]+)\.[ \t]*$"
+        headings = list(re.finditer(pattern, story, flags=re.M))
+        if [m[1] for m in headings] != [roman(i) for i in range(1, len(headings)+1)]:
+            raise ValueError("Gutenberg headings are not consecutive")
+        if len(headings) + int(has_front) != len(sections):
+            raise ValueError("The Gutenberg chapter and LibriVox track counts differ")
+        chunks = []
+        if has_front:
+            front_end = body.index(book["frontEnd"], front_start) if book.get("frontEnd") else headings[0].start()
+            chunks.append(paragraphs(body[front_start:front_end]))
+        chunks += [paragraphs(story[head.start():headings[i+1].start() if i+1<len(headings) else len(story)])
+                   for i, head in enumerate(headings)]
+        first_number = 0 if has_front else 1
     for index, (section, content) in enumerate(zip(sections, chunks, strict=True)):
-        if int(section["section_number"]) != index:
+        if int(section["section_number"]) != index + first_number:
             raise ValueError("LibriVox track numbering changed")
         yield {
             "id": f"{book['number']}-{index:02}",

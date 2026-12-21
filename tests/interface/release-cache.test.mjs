@@ -33,11 +33,13 @@ test('the presentation shell imports the current browse controls content version
 test('the release helper refreshes a changed child through shell and entry without touching data URLs',()=>{
   const dir=mkdtempSync(join(tmpdir(),'classics-presentation-cache-'));
   try{
-    for(const folder of ['scripts','assets/css','assets/js/classics'])mkdirSync(join(dir,folder),{recursive:true});
+    for(const folder of ['scripts','assets/css','assets/js/classics','assets/reader'])mkdirSync(join(dir,folder),{recursive:true});
     copyFileSync(new URL('scripts/version-interface-css.mjs',root),join(dir,'scripts/version-interface-css.mjs'));
     writeFileSync(join(dir,'assets/css/study-workspace.css'),'body { color: black; }');
     writeFileSync(join(dir,'assets/js/classics/browse-controls.js'),'export const initial = true;');
-    writeFileSync(join(dir,'assets/js/classics/audiobook-reader.js'),'export const reader = true;');
+    const readerSource="export const reader = new URL('catalog.json', mediaRoot);";
+    writeFileSync(join(dir,'assets/js/classics/audiobook-reader.js'),readerSource);
+    writeFileSync(join(dir,'assets/reader/catalog.json'),'[]');
     writeFileSync(join(dir,'assets/css/audiobook-reader.css'),'dialog { color: black; }');
     writeFileSync(join(dir,'assets/js/classics/study-shell.js'),"import {initial} from './browse-controls.js';\nimport {reader} from './audiobook-reader.js';\n");
     writeFileSync(join(dir,'index.html'),'<link href="assets/css/study-workspace.css"><link href="assets/css/audiobook-reader.css"><script src="assets/js/classics/study-shell.js"></script><link href="./data/manifest.json">');
@@ -57,10 +59,13 @@ test('the release helper refreshes a changed child through shell and entry witho
     assert.ok(afterHtml.includes('assets/js/classics/study-shell.js?v='+digest(afterShell)));
     assert.equal(afterHtml.match(/assets\/css\/study-workspace\.css[^"]*/)[0],beforeHtml.match(/assets\/css\/study-workspace\.css[^"]*/)[0]);
     assert.ok(afterHtml.includes('href="./data/manifest.json"'));assert.equal(run().status,0);
-    writeFileSync(join(dir,'assets/js/classics/audiobook-reader.js'),'export const reader = false;');
-    assert.equal(run().status,1);
+    const updatedCatalog='[{"id":"new-edition"}]';
+    writeFileSync(join(dir,'assets/reader/catalog.json'),updatedCatalog);
+    assert.equal(run().status,1,'a catalog-only change must invalidate the chain');
     assert.equal(run('--write').status,0);
-    assert.ok(readFileSync(join(dir,'assets/js/classics/study-shell.js'),'utf8').includes('./audiobook-reader.js?v='+digest('export const reader = false;')));
+    const freshReader=readFileSync(join(dir,'assets/js/classics/audiobook-reader.js'),'utf8');
+    assert.ok(freshReader.includes('catalog.json?v='+digest(updatedCatalog)));
+    assert.ok(readFileSync(join(dir,'assets/js/classics/study-shell.js'),'utf8').includes('./audiobook-reader.js?v='+digest(freshReader)));
     assert.equal(run().status,0);
   }finally{rmSync(dir,{recursive:true,force:true})}
 });

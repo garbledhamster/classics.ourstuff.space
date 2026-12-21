@@ -41,5 +41,40 @@
         "headings": "^([IVXLCDM]+)[ \\t]*$"
       }
     ]
+  },
+  "laws-book-10": {
+    "key": "plato|laws",
+    "selection": "Book X",
+    "title": "Laws",
+    "author": "Plato",
+    "translator": "Benjamin Jowett",
+    "books": [
+      {
+        "label": "Book X",
+        "number": 10,
+        "gutenberg": 1750,
+        "librivox": 10549,
+        "start": "\nBOOK X.\n",
+        "bodyEnd": "\nBOOK XI.\n",
+        "recordedTitle": "Book 10"
+      }
+    ]
+  },
+  "tartuffe": {
+    "key": "molière|tartuffe",
+    "selection": "",
+    "title": "Tartuffe",
+    "author": "Molière",
+    "translator": "Curtis Hidden Page",
+    "books": [
+      {
+        "label": "Tartuffe",
+        "number": 1,
+        "gutenberg": 2027,
+        "librivox": 6623,
+        "front": false,
+        "headings": "^[ \\t]*ACT ([IVX]+)[ \\t]*$"
+      }
+    ]
   }
 }

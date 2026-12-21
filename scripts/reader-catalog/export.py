@@ -1,5 +1,6 @@
 """Export checked chapter JSON and the reader registry. MP3s never enter Git."""
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -39,7 +40,9 @@ def export(root, destination, edition_id, partial):
             raise ValueError("Chapter does not meet the alignment gate")
         if not content["sections"] or not 0 < content["speechEnd"] <= content["duration"]:
             raise ValueError("Chapter timing lies outside the recording")
-        edition["parts"].append({**row, "textSource": text_sources[row["group"]]})
+        encoded = json.dumps(content, ensure_ascii=False, separators=(",", ":")) + "\n"
+        version = sha256(encoded.encode()).hexdigest()[:16]
+        edition["parts"].append({**row, "version": version, "textSource": text_sources[row["group"]]})
         outputs.append((destination / edition_id / edition["revision"] / filename, content))
     registry = destination / "catalog.json"
     current = read(registry) if registry.exists() else []

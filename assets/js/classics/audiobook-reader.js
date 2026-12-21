@@ -16,7 +16,7 @@ let catalogRequest;
 let linkedReaderOpened = false;
 
 export function loadReaderCatalog() {
-  catalogRequest ??= fetch(new URL('catalog.json', mediaRoot), {cache: 'no-cache'})
+  catalogRequest ??= fetch(new URL('catalog.json?v=10f67e28902e06de', mediaRoot), {cache: 'no-cache'})
     .then(response => response.ok ? response.json() : [])
     .then(catalog => {
       for (const edition of catalog) editions.set(edition.key, edition);
@@ -294,6 +294,7 @@ function openReader(edition, opener) {
     book.scrollTop = 0;
     try {
       const url = new URL(edition.id + '/' + edition.revision + '/' + (part?.file ?? 'edition.json'), mediaRoot);
+      if (part?.version) url.searchParams.set('v', part.version);
       const response = await fetch(url, {signal: request.signal});
       if (!response.ok) throw new Error('Book request failed');
       const data = await response.json();

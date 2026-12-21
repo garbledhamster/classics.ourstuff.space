@@ -1,5 +1,6 @@
 const editions = new Map([
-  ['plato|apology', {
+  ['apology', {
+    key: 'plato|apology',
     id: 'apology',
     revision: 'v1',
     title: 'Apology',
@@ -16,10 +17,10 @@ let catalogRequest;
 let linkedReaderOpened = false;
 
 export function loadReaderCatalog() {
-  catalogRequest ??= fetch(new URL('catalog.json?v=da53142bc4db6266', mediaRoot), {cache: 'no-cache'})
+  catalogRequest ??= fetch(new URL('catalog.json?v=233d92ce88d48e6f', mediaRoot), {cache: 'no-cache'})
     .then(response => response.ok ? response.json() : [])
     .then(catalog => {
-      for (const edition of catalog) editions.set(edition.key, edition);
+      for (const edition of catalog) editions.set(edition.id, edition);
     })
     .catch(() => {});
   return catalogRequest;
@@ -358,20 +359,31 @@ export function mountReaderButtons() {
     const owner = actions.closest('.workRow, .libCard');
     if (!owner || actions.querySelector('.classicReaderLaunch')) continue;
     const title = owner.dataset.book ?? owner.dataset.title;
-    const edition = editions.get((owner.dataset.author + '|' + title).toLowerCase());
-    if (!edition || (edition.selection && owner.matches('.workRow') && owner.dataset.selection !== edition.selection)) continue;
-    const launch = button('Open reader', 'btn classicReaderLaunch');
-    launch.setAttribute('aria-haspopup', 'dialog');
-    launch.addEventListener('click', () => openReader(edition, launch));
-    if (actions.matches('.td-work')) actions.append(launch);
-    else actions.prepend(launch);
+    const selection = owner.matches('.workRow') ? owner.dataset.selection ?? '' : null;
+    const matches = availableEditions(editions.values(), owner.dataset.author, title, selection);
+    const launches = matches.map(edition => {
+      const label = matches.length > 1 && edition.selection ? 'Open ' + edition.selection : 'Open reader';
+      const launch = button(label, 'btn classicReaderLaunch');
+      launch.setAttribute('aria-haspopup', 'dialog');
+      launch.addEventListener('click', () => openReader(edition, launch));
+      return launch;
+    });
+    if (actions.matches('.td-work')) actions.append(...launches);
+    else if (launches.length) actions.prepend(...launches);
   }
+}
+
+export function availableEditions(catalog, author, title, selection) {
+  const key = (author + '|' + title).toLowerCase();
+  return [...catalog].filter(edition => edition.key === key && (
+    selection === null || !edition.selection || edition.selection === selection
+  ));
 }
 
 export function openLinkedReader() {
   if (linkedReaderOpened) return;
   const id = new URLSearchParams(location.search).get('reader');
-  const edition = [...editions.values()].find(entry => entry.id === id);
+  const edition = editions.get(id);
   if (edition) {
     linkedReaderOpened = true;
     openReader(edition);

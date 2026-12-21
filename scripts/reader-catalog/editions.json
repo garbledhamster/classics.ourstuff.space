@@ -76,5 +76,22 @@
         "headings": "^[ \\t]*ACT ([IVX]+)[ \\t]*$"
       }
     ]
+  },
+  "rabelais-books-3-4": {
+    "key": "rabelais|gargantua and pantagruel",
+    "selection": "Book III-IV",
+    "title": "Gargantua and Pantagruel",
+    "author": "Rabelais",
+    "translator": "Sir Thomas Urquhart and Peter Antony Motteux",
+    "unmappedRecordings": 9,
+    "books": [
+      {
+        "label": "Book III",
+        "number": 3,
+        "gutenberg": 8168,
+        "librivox": 15934,
+        "start": "The Author's Prologue."
+      }
+    ]
   }
 }

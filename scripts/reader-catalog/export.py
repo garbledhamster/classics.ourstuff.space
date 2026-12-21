@@ -19,13 +19,14 @@ def export(root, destination, edition_id, partial):
     ready = [{**row, "position": position} for position, row in enumerate(status) if "file" in row]
     if not ready:
         raise ValueError("No chapter has passed alignment checks")
-    if len(ready) != len(status) and not partial:
+    expected_parts = len(status) + recipe.get("unmappedRecordings", 0)
+    if len(ready) != expected_parts and not partial:
         raise ValueError("This edition is incomplete. A partial release must be deliberate.")
     text_sources = {
         book["label"]: f"https://www.gutenberg.org/ebooks/{book['gutenberg']}" for book in recipe["books"]
     }
     edition = {key: recipe[key] for key in ("key", "selection", "title", "author", "translator")}
-    edition.update({"id": edition_id, "revision": "v1", "expectedParts": len(status), "parts": []})
+    edition.update({"id": edition_id, "revision": "v1", "expectedParts": expected_parts, "parts": []})
     outputs = []
     for row in ready:
         filename = row["file"]
@@ -57,7 +58,7 @@ def export(root, destination, edition_id, partial):
         raise ValueError("The planned Pages reader payload exceeds its 750 MiB budget")
     for path, content in outputs:
         save(path, content)
-    print(f"Exported {len(ready)}/{len(status)} tracks for {edition_id}. No audio binary exported.")
+    print(f"Exported {len(ready)}/{expected_parts} tracks for {edition_id}. No audio binary exported.")
 
 
 if __name__ == "__main__":

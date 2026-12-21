@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
 import test from 'node:test';
-import { cueAt } from '../../assets/js/classics/audiobook-reader.js';
+import { availableEditions, cueAt } from '../../assets/js/classics/audiobook-reader.js';
+
+test('separate Bookclub assignments can share a Library title without sharing the wrong recording', () => {
+  const key = 'rabelais|gargantua and pantagruel';
+  const first = {id: 'one-two', key, selection: 'Book I-II'};
+  const later = {id: 'three-four', key, selection: 'Book III-IV'};
+  const list = [first, later];
+  assert.deepEqual(availableEditions(list, 'Rabelais', 'Gargantua and Pantagruel', 'Book I-II'), [first]);
+  assert.deepEqual(availableEditions(list, 'Rabelais', 'Gargantua and Pantagruel', 'Book III-IV'), [later]);
+  assert.deepEqual(availableEditions(list, 'Rabelais', 'Gargantua and Pantagruel', null), list);
+  assert.deepEqual(availableEditions(list, 'Rabelais', 'Gargantua and Pantagruel', 'Book V'), []);
+});
 
 test('word lookup respects cue boundaries, gaps and the end of narration', () => {
   const cues = [[1.1, 1.4, 'first'], [1.4, 1.9, 'second'], [2.2, 2.6, 'third']];

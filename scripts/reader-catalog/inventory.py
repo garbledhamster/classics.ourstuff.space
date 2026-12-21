@@ -48,23 +48,32 @@ def catalogue(root, refresh):
                     pg.setdefault(normalize(row["Title"]), []).append({
                         "id": row["Text#"], "title": row["Title"], "authors": row["Authors"]})
     lv = {}
+    lv_by_ebook = {}
     for path in sorted(lv_dir.glob("*.json")):
         for row in read(path).get("books", []):
             if row.get("language") == "English":
                 title = re.sub(r"\s*\((?:version|dramatic reading)\b.*\)\s*$", "", row["title"], flags=re.I)
                 lv.setdefault(normalize(title), []).append(row)
-    return pg, lv
+                source_id = ebook_id(row.get("url_text_source"))
+                if source_id:
+                    lv_by_ebook.setdefault(source_id, []).append(row)
+    return pg, lv, lv_by_ebook
+
+
+def ebook_id(url):
+    match = re.search(r"gutenberg\.org/(?:ebooks|etext)/(\d+)(?:$|[/?#])", url or "")
+    return match[1] if match else None
 
 
 def catalog_inventory(repo, root, refresh):
-    pg, lv = catalogue(root, refresh)
+    pg, lv, lv_by_ebook = catalogue(root, refresh)
     plan = read(repo / "data" / "bookclub.json")
     source_rows = read(repo / "data" / "library.json")
     links = {}
     for row in source_rows:
-        match = re.search(r"gutenberg\.org/ebooks/(\d+)", row.get("sourceUrl") or "")
-        if match:
-            links[(normalize(row.get("author")), normalize(row.get("title")))] = match[1]
+        source_id = ebook_id(row.get("sourceUrl"))
+        if source_id:
+            links[(normalize(row.get("author")), normalize(row.get("title")))] = source_id
     works = {}
     for year in plan["years"]:
         for reading in year["readings"]:
@@ -86,12 +95,19 @@ def catalog_inventory(repo, root, refresh):
         book_id = row["gutenberg_link"]
         row["recording_of_linked_edition"] = [
             record["id"] for record in row["librivox_candidates"]
-            if book_id and re.search(rf"/ebooks/{book_id}(?:$|[/?#])", record.get("url_text_source") or "")
+            if book_id and ebook_id(record.get("url_text_source")) == book_id
+        ]
+        # Anthologies and separately published volumes may cite the same ebook
+        # under another title. Report these for selection review only.
+        row["other_recordings_citing_linked_edition"] = [
+            record for record in lv_by_ebook.get(book_id, [])
+            if record["id"] not in row["recording_of_linked_edition"]
         ]
     save(root / "inventory.json", result)
     print(f"{len(result)} distinct works and {sum(len(x['assignments']) for x in result)} assignments indexed.")
     print(f"{sum(x['state']=='needs-edition-review' for x in result)} works have exact-title candidates on both sources.")
     print(f"{sum(bool(x['recording_of_linked_edition']) for x in result)} have a recording that cites the existing Gutenberg link.")
+    print(f"{sum(bool(x['other_recordings_citing_linked_edition']) for x in result)} also have title variants or collections citing that link.")
 
 
 if __name__ == "__main__":

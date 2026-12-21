@@ -10,6 +10,21 @@ from sources import matches_gutenberg, tracks
 
 
 class GutenbergIdentityTest(unittest.TestCase):
+    def test_unspoken_editorial_note_does_not_break_the_spoken_timing_gate(self):
+        from worker import align
+        passage = ["The speaker finishes this thought.", "(Compare another author:--",
+                   "This editorial quotation is entirely omitted from this reading.)", "The dialogue immediately continues."]
+        spoken = ["The", "speaker", "finishes", "this", "thought.", "The", "dialogue", "immediately", "continues."]
+        transcript = {"words": [[word, i*.2, (i+1)*.2] for i, word in enumerate(spoken)]}
+        rendered, coverage, gap = align(passage, transcript)
+        self.assertEqual(gap, 0)
+        self.assertLess(coverage, 1)
+        self.assertTrue(all(len(piece) == 1 for paragraph in rendered[1:3] for piece in paragraph))
+        unmarked = [passage[0], "The text continues in an ordinary passage:", passage[2], passage[3]]
+        self.assertGreater(align(unmarked, transcript)[2], 8)
+        transcript["words"][5:] = [[word, start+3, end+3] for word, start, end in transcript["words"][5:]]
+        self.assertGreater(align(passage, transcript)[2], 8)
+
     def test_discovery_rejects_partial_assignments_and_unattributed_editions(self):
         self.assertIsNotNone(find_spec("discover"), "Catalog discovery is unavailable")
         from discover import body_section, eligible_recordings

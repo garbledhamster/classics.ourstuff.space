@@ -1,7 +1,6 @@
 """Run one resumable edition-processing batch on Blackbox."""
 import argparse
 from difflib import SequenceMatcher
-import fcntl
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -28,11 +27,24 @@ def tokens(value):
 def align(content, transcript):
     paragraphs = [re.findall(r"\S+\s*", paragraph) for paragraph in content]
     book_words, piece_ids = [], []
+    editorial_notes = []
+    note_start = None
+    note_depth = 0
     for paragraph_index, pieces in enumerate(paragraphs):
+        paragraph = content[paragraph_index]
+        if note_start is None and re.match(r"^\(Compare [^:]+:--", paragraph):
+            note_start = len(book_words)
         for piece_index, piece in enumerate(pieces):
             for token in tokens(piece):
                 book_words.append(token)
                 piece_ids.append((paragraph_index, piece_index))
+        if note_start is not None:
+            note_depth += paragraph.count("(") - paragraph.count(")")
+            if note_depth <= 0:
+                if note_depth == 0 and paragraph.endswith(")"):
+                    editorial_notes.append((note_start, len(book_words)))
+                note_start = None
+                note_depth = 0
     spoken = []
     for word, lo, hi in transcript["words"]:
         terms = tokens(word)
@@ -41,10 +53,16 @@ def align(content, transcript):
             spoken.append((term, lo + size * index, lo + size * (index + 1)))
     matched = {}
     matcher = SequenceMatcher(None, book_words, [item[0] for item in spoken], autojunk=False)
-    matched_tokens, longest_gap, prior = 0, 0, 0
+    matched_tokens, longest_gap, prior, prior_spoken = 0, 0, 0, 0
     for a, b, size in matcher.get_matching_blocks():
-        longest_gap = max(longest_gap, a-prior)
+        gap = a - prior
+        if gap and 0 < b < len(spoken) and b == prior_spoken and spoken[b][1] - spoken[b-1][2] <= 2.5:
+            # The narrator moved directly past a marked editorial note.
+            # Retain its printed words without assigning any audio cues to them.
+            gap -= sum(end - start for start, end in editorial_notes if prior <= start < end <= a)
+        longest_gap = max(longest_gap, gap)
         prior = a+size
+        prior_spoken = b+size
         matched_tokens += size
         for i in range(size):
             key = piece_ids[a+i]
@@ -186,6 +204,8 @@ def process(root, edition, limit, cached_only=False):
 
 
 def main():
+    import fcntl
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("edition")

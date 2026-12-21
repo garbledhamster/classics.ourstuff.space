@@ -26,6 +26,8 @@ For a work recorded as part of a LibriVox collection, set `collection: true` and
 
 Blackbox discovers full-work recordings against the plan’s existing Gutenberg links. It checks title, author, attribution, Gutenberg’s US public-domain marker, continuous numbering, and a single named reader. It prefers Bob Neufeld when one verified edition qualifies and records unresolved choices in `discovery.json`. An explicit queue entry can enable the same resolver under `auto` with the assigned outer text bounds. Within that selection, the resolver compares adjacent transcripts to find the cuts, keeps the existing published prefix, and runs the alignment gate before including another track. Missing or ambiguous boundaries stay in review. Use `stage-continuous.py --root . --generate-only` to retry the resolver from saved transcripts, or `worker.py --root . <edition> --cached-only` to rebuild a verified edition without downloading audio.
 
+The timing gate keeps marked Gutenberg editorial comparisons in the reading text. When the adjacent transcript proves the narrator passed straight over a complete comparison, it remains visible without audio cues and does not count as a break in the spoken passage. The overall coverage check still counts the entire source.
+
 ## Prepare and publish chapters
 
 On the authenticated Windows host, `python -B scripts/reader-catalog/publish-ready.py` previews automatic releases and `--apply` publishes them. It only pulls Blackbox’s `exports-auto` snapshot, uses the regular guarded publishing procedure and checks that the changed files are served by the custom domain. Explicitly reviewed exports can follow the process below.

@@ -278,6 +278,7 @@ export {
   setView,
   renderAll,
   gotoPlanWorkKey,
+  openHomePlanReading,
   gotoLibraryWork,
   gotoLibraryGreatIdea,
   getWorkContextFromRow,

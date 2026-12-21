@@ -128,7 +128,7 @@
   <link rel="stylesheet" href="assets/css/utils.css">
   <link rel="stylesheet" href="assets/css/dark-mode.css">
   <link rel="stylesheet" href="assets/css/study-workspace.css?v=8465e888afc34052">
-  <link rel="stylesheet" href="assets/css/audiobook-reader.css?v=0b209ead1e2453a4">
+  <link rel="stylesheet" href="assets/css/audiobook-reader.css?v=2501032d951b3963">
 </head>
 
 <body>
@@ -898,6 +898,12 @@
           <input id="editSelection" class="input" type="text" placeholder="e.g., Book I–II; Ch. 1–5" autocomplete="off" >
         </div>
 
+        <div id="editReaderPassage" class="control" hidden>
+          <div class="label">Reader passage</div>
+          <q id="editReaderQuote"></q>
+          <a id="editReaderLink">Open passage</a>
+        </div>
+
         <div class="control">
           <div class="label">Body</div>
           <textarea id="editBody" class="textarea" placeholder="Write your note…"></textarea>
@@ -929,7 +935,7 @@
 
   <!-- App Scripts -->
   <script type="module" src="assets/js/main.js"></script>
-  <script type="module" src="assets/js/classics/study-shell.js?v=ad65991607e53762"></script>
+  <script type="module" src="assets/js/classics/study-shell.js?v=00a61114fd606057"></script>
 
 </body>
 </html>

@@ -73,3 +73,41 @@ test('the catalog publishes only validated chapter timing with source-hosted MP3
     }
   }
 });
+
+test('both Neufeld tracks retain word coordinates in the canonical Apology', () => {
+  const root = new URL('../../assets/reader/apology/v1/', import.meta.url);
+  const base = JSON.parse(readFileSync(new URL('edition.json', root), 'utf8'));
+  const {cues, tracks} = JSON.parse(readFileSync(new URL('bob-neufeld.json', root), 'utf8'));
+  const paragraphs = base.sections.flatMap(section => section.paragraphs);
+  assert.equal(tracks.length, 2);
+  assert.equal(cues.length, paragraphs.length);
+  let matched = 0;
+  let total = 0;
+  let previousTrack = 0;
+  let previousEnd = 0;
+  for (const [index, paragraph] of cues.entries()) {
+    assert.equal(paragraph.length, paragraphs[index].length);
+    total += paragraph.length;
+    for (const cue of paragraph.filter(Boolean)) {
+      const [track, start, end] = cue;
+      if (track !== previousTrack) {
+        assert.equal(track, previousTrack + 1);
+        previousTrack = track;
+        previousEnd = 0;
+      }
+      assert.ok(previousEnd <= start && start < end && end <= tracks[track].mediaDuration);
+      previousEnd = end;
+      matched++;
+    }
+  }
+  assert.ok(matched / total >= .94);
+  assert.match(tracks[1].audio, /apology_02_plato_64kb\.mp3$/);
+});
+
+test('passage links require a known edition shape and stable nonnegative coordinates', async () => {
+  const {readerPassage, passageHref} = await import('../../assets/js/classics/reader-passages.js');
+  assert.equal(readerPassage({part: 0, paragraph: 0, piece: 0}), null);
+  assert.equal(passageHref({edition: 'apology', revision: 'v1', part: 0, paragraph: -1, piece: 0}), '');
+  assert.equal(passageHref({edition: 'apology', revision: 'v1', part: 0, paragraph: 64, piece: 1}),
+    '?reader=apology&revision=v1&part=0&paragraph=64&piece=1');
+});

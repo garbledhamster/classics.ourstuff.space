@@ -31,6 +31,7 @@ import { readerRuntime } from "./runtime-environment.js";
    NOTE TYPE HELPERS
    ========================================================= */
 import { getNoteTypes } from "./note-types.js";
+import { passageHref, readerPassage } from "./reader-passages.js";
 
 function getCheckGroupValues(containerId){
   const container = $("#" + containerId);
@@ -276,6 +277,17 @@ function noteItemHtml(n){
   `;
 }
 
+let editingPassage = null;
+
+function showReaderPassage(value) {
+  editingPassage = readerPassage(value);
+  const block = $("#editReaderPassage");
+  block.hidden = !editingPassage;
+  if (!editingPassage) return;
+  $("#editReaderQuote").textContent = editingPassage.quote.length > 160 ? editingPassage.quote.slice(0, 159).trimEnd() + "…" : editingPassage.quote;
+  $("#editReaderLink").href = passageHref(editingPassage);
+}
+
 function showEditor(){
   $("#noteEditor").style.display = "grid";
   $("#noteList").style.display = "none";
@@ -284,6 +296,7 @@ function hideEditor(){
   $("#noteEditor").style.display = "none";
   $("#noteList").style.display = "block";
   state.notesUI.editingId = null;
+  showReaderPassage(null);
 }
 
 function startNewNote(ctx){
@@ -294,7 +307,8 @@ function startNewNote(ctx){
   $("#editBookTag").value = ctx.book_tag && state.tagsUniverse.includes(ctx.book_tag) ? ctx.book_tag : (state.tagsUniverse[0] || "");
   $("#editYear").value = ctx.year ? String(ctx.year) : "";
   $("#editAuthor").value = ctx.author || "";
-  $("#editSelection").value = ctx.selection || "";
+  $("#editSelection").value = [ctx.selection, ctx.readerPassage?.section, ctx.readerPassage && "Paragraph " + (ctx.readerPassage.paragraph + 1)].filter(Boolean).join(" · ");
+  showReaderPassage(ctx.readerPassage);
   $("#editBody").value = "";
   setCheckGroupValues("editNoteType", [DEFAULT_NOTE_TYPE]);
 
@@ -314,6 +328,7 @@ function startEditNote(id){
   $("#editYear").value = n.year ? String(n.year) : "";
   $("#editAuthor").value = n.author || "";
   $("#editSelection").value = n.selection || "";
+  showReaderPassage(n.readerPassage);
   $("#editBody").value = n.body || "";
   setCheckGroupValues("editNoteType", getNoteTypes(n));
 
@@ -353,6 +368,7 @@ function saveEditorNote(){
       selection,
       body,
       note_type,
+      ...(editingPassage ? {readerPassage: editingPassage} : {}),
       created_at: nowIso(),
       updated_at: nowIso()
     };
@@ -461,6 +477,7 @@ async function importNotesFile(e){
             }
             return NOTE_TYPE_OPTIONS.some(o => o.value === n.note_type) ? [n.note_type] : [DEFAULT_NOTE_TYPE];
           })(),
+        ...(readerPassage(n.readerPassage) ? {readerPassage: readerPassage(n.readerPassage)} : {}),
         created_at: n.created_at ? String(n.created_at) : nowIso(),
         updated_at: n.updated_at ? String(n.updated_at) : nowIso()
       });

@@ -38,6 +38,8 @@ class GutenbergIdentityTest(unittest.TestCase):
                      "authors": [{"first_name": "", "last_name": "Plato"}]},
                 ]}
         self.assertEqual([row["id"] for row in eligible_recordings(item)], ["1"])
+        unlinked = {**item, "gutenberg_link": None, "librivox_candidates": [item["librivox_candidates"][0]]}
+        self.assertEqual([row["id"] for row in eligible_recordings(unlinked)], ["1"])
         self.assertEqual(eligible_recordings({**item, "assignments": [{"selection": "Section I"}]}), [])
         self.assertTrue(body_section("3 - Part 1 of the Dialogs of Meno", "Meno"))
         self.assertFalse(body_section("2 - On the Ideas of Plato", "Meno"))

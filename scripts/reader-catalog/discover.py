@@ -6,7 +6,7 @@ import time
 from xml.etree import ElementTree
 
 from inventory import normalize, normalize_title
-from sources import MIRROR, archive_url, fetch, matches_gutenberg, project, read, save
+from sources import MIRROR, archive_url, fetch, gutenberg_id, matches_gutenberg, project, read, save
 
 HERE = Path(__file__).resolve().parent
 NS = {"dc": "http://purl.org/dc/terms/", "pg": "http://www.gutenberg.org/2009/pgterms/",
@@ -14,8 +14,9 @@ NS = {"dc": "http://purl.org/dc/terms/", "pg": "http://www.gutenberg.org/2009/pg
 
 
 def eligible_recordings(item):
-    if not item.get("gutenberg_link") or any(assignment["selection"] for assignment in item["assignments"]):
+    if any(assignment["selection"] for assignment in item["assignments"]):
         return []
+    pinned = item.get("gutenberg_link")
     owner = normalize(item["author"])
     result = []
     for record in item["librivox_candidates"]:
@@ -24,9 +25,10 @@ def eligible_recordings(item):
             for row in record.get("authors", [])
         }
         title = re.sub(r"\s*\(version\s+\d+\)\s*$", "", record["title"], flags=re.I)
+        ebook = gutenberg_id(record.get("url_text_source"))
         if record["language"] == "English" and owner in authors and (
             normalize_title(title) == normalize_title(item["title"])
-            and matches_gutenberg(record.get("url_text_source"), item["gutenberg_link"])
+            and ebook and (not pinned or ebook == str(pinned))
         ):
             result.append(record)
     return result
@@ -46,13 +48,19 @@ def body_section(title, work):
 
 
 def candidate(root, summary, matches, edition):
-    ebook = int(summary["gutenberg_link"])
+    sources = {gutenberg_id(record["url_text_source"]) for record in matches}
+    if len(sources) != 1:
+        raise ValueError("Multiple attributed Gutenberg editions require a selection")
+    ebook = int(sources.pop())
     path = fetch(f"{MIRROR}{ebook}/pg{ebook}.rdf", root / "sources" / f"pg{ebook}.rdf", 1024**2)
     doc = ElementTree.parse(path).find("pg:ebook", NS)
     if doc is None or doc.findtext("dc:rights", namespaces=NS) != "Public domain in the USA.":
         raise ValueError("Project Gutenberg does not explicitly mark this edition public domain in the US")
     if normalize_title(doc.findtext("dc:title", namespaces=NS)) != normalize_title(summary["title"]):
         raise ValueError("The Gutenberg edition title differs from the assigned work")
+    creator = doc.findtext("dc:creator/pg:agent/pg:name", namespaces=NS)
+    if not creator or normalize(display_name(creator.split("(", 1)[0].strip())) != normalize(summary["author"]):
+        raise ValueError("The Gutenberg edition author differs from the assigned work")
     translator = doc.findtext("marc:trl/pg:agent/pg:name", namespaces=NS)
     options = []
     for match in matches:

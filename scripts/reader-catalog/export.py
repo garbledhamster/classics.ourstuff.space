@@ -6,14 +6,14 @@ from pathlib import Path
 import re
 from urllib.parse import urlparse
 
-from sources import read, save
+from sources import edition_recipe, read, save
 
 HERE = Path(__file__).resolve().parent
 PAGES_READER_BUDGET = 750 * 1024**2
 
 
 def export(root, destination, edition_id, partial):
-    recipe = read(HERE / "editions.json")[edition_id]
+    recipe = edition_recipe(root, HERE / "editions.json", edition_id)
     edition_root = root / "editions" / edition_id
     status = read(edition_root / "status.json")
     ready = [{**row, "position": position} for position, row in enumerate(status) if "file" in row]

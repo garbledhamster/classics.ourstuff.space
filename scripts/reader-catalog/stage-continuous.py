@@ -8,8 +8,10 @@ from subprocess import SubprocessError, check_output
 import time
 from urllib.error import URLError
 
-from sources import archive_url, gutenberg_body, project, read, recording_sections, save
-from worker import MIN_FREE, WORD, tokens, transcribe
+from auto_boundaries import unique_anchor, verified_prefix
+from discover import discover
+from sources import archive_url, gutenberg_body, project, read, recording_sections, save, tracks
+from worker import MIN_FREE, WORD, align, tokens, transcribe
 
 HERE = Path(__file__).resolve().parent
 
@@ -63,14 +65,22 @@ def boundary_evidence(body, playlist, root, edition):
                 matches.append((index, possible))
         # Multiple nearby hits with a compatible spoken/text offset are
         # stronger evidence than one phrase that happens to match.
-        supported = [(sp, tx) for i, (sp, tx) in enumerate(matches)
-                     if any(width <= other_sp-sp <= 100 and abs((other_sp-sp)-(other_tx-tx)) <= 12
-                            for other_sp, other_tx in matches[i+1:i+101])]
+        first = last = None
+        for i, (sp, tx) in enumerate(matches):
+            for other_sp, other_tx in matches[i+1:i+101]:
+                spoken_distance = other_sp - sp
+                if spoken_distance > 100:
+                    break
+                if width <= spoken_distance and abs(spoken_distance - (other_tx - tx)) <= 12:
+                    if first is None:
+                        first = sp, tx
+                    if last is None or other_sp > last[0]:
+                        last = other_sp, other_tx
         row = {"id":track["id"],"status":"manual boundary check"}
-        for label, marker in (("first", supported[:1]), ("last", supported[-1:])):
+        for label, marker in (("first", first), ("last", last)):
             if not marker:
                 continue
-            sp, tx = marker[0]
+            sp, tx = marker
             start, end = source[tx][1], source[tx + width - 1][2]
             row[label] = {
                 "seconds":round(spoken[sp][1],3), "sourceOffset":start, "sourcePhrase":body[start:end],
@@ -80,51 +90,135 @@ def boundary_evidence(body, playlist, root, edition):
     return rows
 
 
-def stage(root, preview):
+def update_edition(root, item, body, rows):
+    automatic = item.get("auto")
+    if not automatic:
+        return
+    edition, number = item["edition"], item["number"]
+    destination = root / "generated-editions" / f"{edition}.json"
+    defaults = read(HERE / "editions.json")
+    recipe = read(destination) if destination.exists() else defaults.get(edition) or {**automatic["catalog"], "books": []}
+    prior = next((book for book in recipe["books"] if book["number"] == number), None)
+    if prior and (prior["gutenberg"], prior["librivox"]) != (item["gutenberg"], item["librivox"]):
+        raise ValueError("The automatic source differs from the already staged edition")
+    if prior:
+        fixed = prior["trackBoundaries"]
+    else:
+        first = rows[0].get("first")
+        if not first:
+            return
+        start = automatic.get("scopeStart") or unique_anchor(body, len(body) - len(body.lstrip()))
+        if not start or body.count(start) != 1:
+            raise ValueError("The start of the assigned work is ambiguous")
+        opening = body[body.index(start):first["sourceOffset"]]
+        if first["sourceOffset"] < body.index(start) or len(tokens(opening)) > 35:
+            raise ValueError("The recording starts too far from the assigned opening")
+        fixed = [start]
+    scope_end = automatic["scopeEnd"]
+    anchors = verified_prefix(body, rows, fixed, scope_end)
+    if len(anchors) <= len(fixed):
+        return
+
+    book = {name: item[name] for name in ("number", "gutenberg", "librivox", "firstTrack", "recordedTitle", "collection")
+            if name in item}
+    book["label"] = prior["label"] if prior else automatic["label"]
+    book["trackBoundaries"] = anchors
+    book["pendingTracks"] = item["expectedTracks"] - len(anchors) + 1
+    verified = len(fixed) - 1
+    for index, track in enumerate(tracks(book, root)):
+        if index < verified:
+            continue
+        transcript = read(root / "work" / edition / track["id"] / "transcript.json")
+        if transcript.get("audio") != track["audio"]:
+            raise ValueError("The automatic track has a different transcript source")
+        _, coverage, gap = align(track["paragraphs"], transcript)
+        if coverage < .91 or gap > 50:
+            print(f"Held {edition}/{track['id']}: {coverage:.1%} alignment, {gap} longest unmatched run", flush=True)
+            break
+        verified += 1
+    if verified <= len(fixed) - 1:
+        return
+    book["trackBoundaries"] = anchors[:verified + 1]
+    book["pendingTracks"] = item["expectedTracks"] - verified
+    recipe["books"] = sorted([entry for entry in recipe["books"] if entry["number"] != number] + [book],
+                             key=lambda entry: entry["number"])
+    if not prior and "unmappedRecordings" in recipe:
+        recipe["unmappedRecordings"] -= item["expectedTracks"]
+        if recipe["unmappedRecordings"] < 0:
+            raise ValueError("Automatic recording exceeds the count of unmapped tracks")
+    save(destination, recipe)
+    print(f"Automatically resolved {verified}/{item['expectedTracks']} tracks for {edition} book {number}", flush=True)
+
+
+def stage_item(root, item, image_id, preview, generate_only):
+    edition = item["edition"]
+    playlist = list(recording_tracks(item, root))
+    body = gutenberg_body(item["gutenberg"], root)
+    print(f"{edition} book {item['number']}: exact edition and {len(playlist)} ordered audio tracks verified", flush=True)
+    if preview:
+        return False
+    report = root / "research" / f"{edition}-book-{item['number']}-boundaries.json"
+    rows = boundary_evidence(body, playlist, root, edition)
+    save(report, rows)
+    update_edition(root, item, body, rows)
+    if generate_only:
+        return False
+    for track in playlist:
+        folder = root / "work" / edition / track["id"]
+        transcript = folder / "transcript.json"
+        if transcript.exists() and read(transcript).get("audio") == track["audio"]:
+            continue
+        retry_path = folder / "continuous-retry.json"
+        retry = read(retry_path) if retry_path.exists() else {}
+        if retry.get("after",0) > time.time() or retry.get("attempts",0) >= 3:
+            continue
+        if shutil.disk_usage(root).free < MIN_FREE:
+            print("Continuous queue paused below 20 GiB free.", flush=True)
+            return True
+        print(f"Transcribing {edition}/{track['id']} {track['title']}", flush=True)
+        try:
+            transcribe(root, edition, track, image_id)
+        except (OSError, ValueError, URLError, SubprocessError) as error:
+            tries = retry.get("attempts",0) + 1
+            save(retry_path, {"attempts":tries, "after":int(time.time())+900*tries, "reason":str(error)[:300]})
+            print(f"Continuous track deferred after attempt {tries}.", flush=True)
+        else:
+            retry_path.unlink(missing_ok=True)
+            print(f"Transcript staged for boundary verification: {edition}/{track['id']}", flush=True)
+            rows = boundary_evidence(body, playlist, root, edition)
+            save(report, rows)
+            update_edition(root, item, body, rows)
+        return True
+    return False
+
+
+def stage(root, preview, generate_only=False):
     image_id = (root / "whisper-image").read_text().strip()
     if not re.fullmatch(r"sha256:[a-f0-9]{64}", image_id):
         raise ValueError("Existing Whisper image must be pinned")
-    for item in read(HERE / "continuous-queue.json"):
-        edition = item["edition"]
-        playlist = list(recording_tracks(item, root))
-        body = gutenberg_body(item["gutenberg"], root)
-        print(f"{edition} book {item['number']}: exact edition and {len(playlist)} ordered audio tracks verified", flush=True)
-        if preview:
-            continue
-        for track in playlist:
-            folder = root / "work" / edition / track["id"]
-            transcript = folder / "transcript.json"
-            if transcript.exists() and read(transcript).get("audio") == track["audio"]:
-                continue
-            retry_path = folder / "continuous-retry.json"
-            retry = read(retry_path) if retry_path.exists() else {}
-            if retry.get("after",0) > time.time() or retry.get("attempts",0) >= 3:
-                continue
-            if shutil.disk_usage(root).free < MIN_FREE:
-                print("Continuous queue paused below 20 GiB free.", flush=True)
+    queue = read(HERE / "continuous-queue.json")
+    if not preview and not generate_only:
+        discover(root, 2)
+    results = root / "discovery.json"
+    if results.exists():
+        queue.extend(status["queue"] for status in read(results).values() if "queue" in status)
+    for item in queue:
+        try:
+            changed_audio = stage_item(root, item, image_id, preview, generate_only)
+        except (OSError, ValueError, URLError) as error:
+            if preview:
+                raise
+            print(f"Held {item['edition']} book {item['number']}: {error}", flush=True)
+        else:
+            if changed_audio:
                 return
-            print(f"Transcribing {edition}/{track['id']} {track['title']}", flush=True)
-            try:
-                transcribe(root, edition, track, image_id)
-            except (OSError, ValueError, URLError, SubprocessError) as error:
-                tries = retry.get("attempts",0) + 1
-                save(retry_path,{"attempts":tries,"after":int(time.time())+900*tries,"reason":str(error)[:300]})
-                print(f"Continuous track deferred after attempt {tries}.", flush=True)
-            else:
-                retry_path.unlink(missing_ok=True)
-                print(f"Transcript staged for boundary verification: {edition}/{track['id']}", flush=True)
-            report = root / "research" / f"{edition}-book-{item['number']}-boundaries.json"
-            save(report, boundary_evidence(body, playlist, root, edition))
-            return
-        report = root / "research" / f"{edition}-book-{item['number']}-boundaries.json"
-        if not report.exists():
-            save(report, boundary_evidence(body, playlist, root, edition))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--plan", action="store_true")
+    parser.add_argument("--generate-only", action="store_true")
     args = parser.parse_args()
     root = args.root.resolve()
     if args.plan:
@@ -139,10 +233,10 @@ def main():
         active = check_output([
             "docker", "ps", "--filter", "label=org.ourstuff.classics-reader=transcription", "-q",
         ], text=True, timeout=20).strip()
-        if active:
+        if active and not args.generate_only:
             print("Paused while an earlier Classics transcription container is running.", flush=True)
             return
-        stage(root, False)
+        stage(root, False, args.generate_only)
 
 
 if __name__ == "__main__":

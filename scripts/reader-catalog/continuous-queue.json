@@ -9,7 +9,19 @@
     "librivox": 5910,
     "expectedTracks": 1,
     "firstTrack": 3,
-    "reader": "Bob Neufeld"
+    "reader": "Bob Neufeld",
+    "auto": {
+      "label": "Crito",
+      "scopeStart": "PERSONS OF THE DIALOGUE:",
+      "scopeEnd": null,
+      "catalog": {
+        "key": "plato|crito",
+        "selection": "",
+        "title": "Crito",
+        "author": "Plato",
+        "translator": "Benjamin Jowett"
+      }
+    }
   },
   {
     "edition": "phaedo",
@@ -19,7 +31,8 @@
     "librivox": 4421,
     "expectedTracks": 8,
     "firstTrack": 1,
-    "reader": "Bob Neufeld"
+    "reader": "Bob Neufeld",
+    "auto": {"scopeEnd": null}
   },
   {
     "edition": "rabelais-books-3-4",

@@ -13,7 +13,7 @@ import unicodedata
 from urllib.error import URLError
 from uuid import uuid4
 
-from sources import fetch, range_check, read, save, tracks
+from sources import edition_recipe, fetch, range_check, read, save, tracks
 
 HERE = Path(__file__).resolve().parent
 MIN_FREE = 20 * 1024**3
@@ -96,17 +96,18 @@ def transcribe(root, edition, track, image_id):
     return result
 
 
-def process(root, edition, limit):
-    recipe = read(HERE / "editions.json")[edition]
+def process(root, edition, limit, cached_only=False):
+    recipe = edition_recipe(root, HERE / "editions.json", edition)
     image_id = (root / "whisper-image").read_text().strip()
     if not re.fullmatch(r"sha256:[a-f0-9]{64}", image_id):
         raise ValueError("Pin the existing local Whisper image by image ID")
-    active = subprocess.check_output([
-        "docker", "ps", "--filter", "label=org.ourstuff.classics-reader=transcription", "-q",
-    ], text=True, timeout=20).strip()
-    if active:
-        print("Paused while an earlier Classics transcription container is still running.", flush=True)
-        return
+    if not cached_only:
+        active = subprocess.check_output([
+            "docker", "ps", "--filter", "label=org.ourstuff.classics-reader=transcription", "-q",
+        ], text=True, timeout=20).strip()
+        if active:
+            print("Paused while an earlier Classics transcription container is still running.", flush=True)
+            return
     playlist = [track for book in recipe["books"] for track in tracks(book, root)]
     out = root / "editions" / edition
     status = []
@@ -136,6 +137,9 @@ def process(root, edition, limit):
     for track, record in sorted(queue, key=lambda item: int(item[0]["id"].split("-")[1])):
         if record.get("state") != "queued":
             continue
+        cached = root / "work" / edition / track["id"] / "transcript.json"
+        if cached_only and (not cached.exists() or read(cached).get("audio") != track["audio"]):
+            continue
         if limit == 0:
             break
         if shutil.disk_usage(root).free < MIN_FREE:
@@ -146,7 +150,7 @@ def process(root, edition, limit):
         print(f"Processing {edition}/{name} {track['title']}", flush=True)
         retry_path = out / f"{name}.retry.json"
         try:
-            transcript = transcribe(root, edition, track, image_id)
+            transcript = read(cached) if cached_only else transcribe(root, edition, track, image_id)
         except (OSError, ValueError, URLError, subprocess.SubprocessError) as error:
             attempts = (read(retry_path)["attempts"] if retry_path.exists() else 0) + 1
             evidence = {"attempts": attempts, "reason": str(error)[:500], "after": int(time.time()) + 900 * attempts,
@@ -186,6 +190,7 @@ def main():
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("edition")
     parser.add_argument("--limit", type=int, default=4, choices=range(1, 13))
+    parser.add_argument("--cached-only", action="store_true")
     args = parser.parse_args()
     root = args.root.resolve()
     root.mkdir(parents=True, exist_ok=True)
@@ -195,7 +200,7 @@ def main():
         except BlockingIOError:
             print("The previous batch still owns the worker.", flush=True)
             return
-        process(root, args.edition, args.limit)
+        process(root, args.edition, args.limit, args.cached_only)
 
 
 if __name__ == "__main__":

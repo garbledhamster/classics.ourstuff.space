@@ -1,5 +1,6 @@
 """Verify and publish staged chapter data through the regular Pages branch."""
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -39,7 +40,10 @@ def publishing_plan(repo, exports):
             path = Path(slug) / version / name
             source = exports / path
             # Browser and Node tests validate each resulting chapter and its cues.
-            output[Path("assets/reader") / path] = source.read_bytes()
+            payload = source.read_bytes()
+            if sha256(payload).hexdigest()[:16] != part["version"]:
+                raise ValueError(f"Chapter bytes do not match the exported version: {path}")
+            output[Path("assets/reader") / path] = payload
         current[slug] = edition
     output[Path("assets/reader/catalog.json")] = (
         json.dumps(list(current.values()), ensure_ascii=False, separators=(",", ":")) + "\n"

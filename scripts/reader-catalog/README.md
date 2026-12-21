@@ -24,7 +24,11 @@ For a partial release starting at the first track, set `pendingTracks` to the nu
 
 For a work recorded as part of a LibriVox collection, set `collection: true` and identify the exact `recordedTitle`. The Gutenberg link must appear on that recording's row of the official project page. Set `firstTrack` to its actual collection track number when staging.
 
+Blackbox discovers full-work recordings against the plan’s existing Gutenberg links. It checks title, author, attribution, Gutenberg’s US public-domain marker, continuous numbering, and a single named reader. It prefers Bob Neufeld when one verified edition qualifies and records unresolved choices in `discovery.json`. An explicit queue entry can enable the same resolver under `auto` with the assigned outer text bounds. Within that selection, the resolver compares adjacent transcripts to find the cuts, keeps the existing published prefix, and runs the alignment gate before including another track. Missing or ambiguous boundaries stay in review. Use `stage-continuous.py --root . --generate-only` to retry the resolver from saved transcripts, or `worker.py --root . <edition> --cached-only` to rebuild a verified edition without downloading audio.
+
 ## Prepare and publish chapters
+
+On the authenticated Windows host, `python -B scripts/reader-catalog/publish-ready.py` previews automatic releases and `--apply` publishes them. It only pulls Blackbox’s `exports-auto` snapshot, uses the regular guarded publishing procedure and checks that the changed files are served by the custom domain. Explicitly reviewed exports can follow the process below.
 
 ```sh
 python3 reader-catalog/export.py --root . --destination exports rabelais-books-1-2 --allow-partial

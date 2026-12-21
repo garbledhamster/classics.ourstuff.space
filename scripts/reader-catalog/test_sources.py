@@ -1,4 +1,5 @@
 import json
+from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -9,6 +10,54 @@ from sources import matches_gutenberg, tracks
 
 
 class GutenbergIdentityTest(unittest.TestCase):
+    def test_discovery_rejects_partial_assignments_and_unattributed_editions(self):
+        self.assertIsNotNone(find_spec("discover"), "Catalog discovery is unavailable")
+        from discover import body_section, eligible_recordings
+        item = {"author": "Plato", "title": "Crito", "gutenberg_link": "1657",
+                "assignments": [{"selection": ""}], "librivox_candidates": [
+                    {"id": "1", "title": "Crito", "language": "English", "url_text_source": "https://www.gutenberg.org/ebooks/1657",
+                     "authors": [{"first_name": "", "last_name": "Plato (Πλάτων)"}]},
+                    {"id": "2", "title": "Crito", "language": "English", "url_text_source": "https://www.gutenberg.org/ebooks/51220",
+                     "authors": [{"first_name": "", "last_name": "Plato"}]},
+                    {"id": "3", "title": "Crito, Extracts", "language": "English", "url_text_source": "https://www.gutenberg.org/ebooks/1657",
+                     "authors": [{"first_name": "", "last_name": "Plato"}]},
+                ]}
+        self.assertEqual([row["id"] for row in eligible_recordings(item)], ["1"])
+        self.assertEqual(eligible_recordings({**item, "assignments": [{"selection": "Section I"}]}), [])
+        self.assertTrue(body_section("3 - Part 1 of the Dialogs of Meno", "Meno"))
+        self.assertFalse(body_section("2 - On the Ideas of Plato", "Meno"))
+
+    def test_infers_a_unique_join_and_holds_an_ambiguous_one(self):
+        self.assertIsNotNone(find_spec("auto_boundaries"), "Automatic joins are unavailable")
+        from auto_boundaries import infer_join
+        earlier = "A short speech ends with these final words"
+        later = "A fresh answer opens the next track"
+        exact = earlier + ".\n\n" + later + " and continues."
+        last = {"sourceOffset": 0, "sourcePhrase": earlier}
+        first = {"sourceOffset": exact.index(later), "sourcePhrase": later}
+        self.assertEqual(infer_join(exact, last, first), first["sourceOffset"])
+        ambiguous = earlier + ".\n\nThere was a brief pause.\n\n" + later + " and continues."
+        self.assertIsNone(infer_join(ambiguous, last, {**first, "sourceOffset": ambiguous.index(later)}))
+        self.assertIsNone(infer_join(exact, last, {"sourceOffset": 2, "sourcePhrase": "short speech"}))
+        with self.assertRaises(ValueError):
+            infer_join(exact, last, {**first, "sourceOffset": 12})
+
+    def test_grows_only_the_contiguous_prefix_and_keeps_checked_anchors(self):
+        self.assertIsNotNone(find_spec("auto_boundaries"), "Automatic prefix processing is unavailable")
+        from auto_boundaries import verified_prefix
+        body = "First passage is already live.\n\nSecond passage has its own closing.\n\nThird passage begins the final segment."
+        start, second, third = "First passage", "Second passage", "Third passage"
+        evidence = [
+            {},
+            {"last": {"sourceOffset": body.index(second), "sourcePhrase": "Second passage has its own closing"}},
+            {"first": {"sourceOffset": body.index(third), "sourcePhrase": "Third passage begins"},
+             "last": {"sourceOffset": body.index(third), "sourcePhrase": "Third passage begins the final segment"}},
+        ]
+        actual = verified_prefix(body, evidence, [start, second], None)
+        self.assertEqual(actual[:2], [start, second])
+        self.assertEqual([body.index(anchor) if anchor else None for anchor in actual], [0, body.index(second), body.index(third), None])
+        self.assertEqual(verified_prefix(body, evidence[:2] + [{}], [start, second], None), [start, second])
+
     def test_collection_requires_the_ebook_on_the_recording_row(self):
         recording_sections = getattr(sources, "recording_sections", None)
         self.assertTrue(callable(recording_sections), "The source verifier must support official collection rows")

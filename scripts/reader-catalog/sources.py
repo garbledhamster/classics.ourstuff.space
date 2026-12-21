@@ -15,6 +15,11 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
+def edition_recipe(root, defaults, edition):
+    generated = root / "generated-editions" / f"{edition}.json"
+    return read(generated) if generated.exists() else read(defaults)[edition]
+
+
 def save(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(path.suffix + ".tmp")

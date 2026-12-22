@@ -49,10 +49,17 @@ def run_pass(root, rows, processor, *, steps):
                 continue
             if steps == 0:
                 return
-            result = processor(row, phase, past if past else attempts.get("first", {}))
+            previous = past
+            if phase == "retry" and not past.get("updated"):
+                previous = attempts["first"]
+            started = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            attempts[phase] = {**past, "state": "working", "started": started}
+            save(path, ledger)
+            result = processor(row, phase, previous)
             stop = result.pop("stop", False)
             if result["state"] == "paused":
                 return
+            result["started"] = started
             result["updated"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
             attempts[phase] = result
             save(path, ledger)
@@ -201,6 +208,8 @@ def prepare(root, row, phase, past, public, defaults, continuous, discovered):
         except (OSError, ValueError, ParseError, subprocess.SubprocessError) as error:
             reason = str(error)[:500]
             break
+        if shutil.disk_usage(root).free < MIN_FREE:
+            return {"state": "paused"}
         if used_audio or reason:
             break
 

@@ -69,6 +69,17 @@ class CatalogPassTests(unittest.TestCase):
         run_pass(self.root, rows, finish, steps=1)
         self.assertEqual(observed, [("First", "first", 1)])
 
+    def test_active_book_is_visible_before_a_long_transcription_finishes(self):
+        from catalog_pass import plan, report, run_pass
+
+        rows = plan(self.inventory)
+
+        def transcribe(row, phase, past):
+            self.assertEqual(report(self.root, rows)["assignments"][0]["state"], "working")
+            return {"state": "ready"}
+
+        run_pass(self.root, rows, transcribe, steps=1)
+
     def test_retry_drops_tried_recordings_and_can_find_a_collection(self):
         from catalog_pass import retry_source
         from unittest.mock import patch

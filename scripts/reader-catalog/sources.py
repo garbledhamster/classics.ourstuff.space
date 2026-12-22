@@ -189,6 +189,11 @@ def recording_sections(recording, book, root):
             raise ValueError("The exact LibriVox collection row has no unambiguous Gutenberg attribution")
     elif not matches_gutenberg(recording["url_text_source"], book["gutenberg"]):
         raise ValueError("LibriVox does not attribute the exact configured Gutenberg edition")
+    if "trackSlice" in book:
+        first, count = book["firstTrack"], book["trackSlice"]
+        sections = [section for section in sections if first <= int(section["section_number"]) < first + count]
+        if [int(section["section_number"]) for section in sections] != list(range(first, first + count)):
+            raise ValueError("The assigned recording range has changed")
     return sections
 
 

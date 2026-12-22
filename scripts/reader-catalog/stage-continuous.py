@@ -124,12 +124,13 @@ def update_edition(root, item, body, rows):
     if len(anchors) <= len(fixed):
         return
 
-    book = {name: item[name] for name in ("number", "gutenberg", "librivox", "firstTrack", "recordedTitle", "collection")
+    book = {name: item[name] for name in ("number", "gutenberg", "librivox", "firstTrack", "recordedTitle", "collection", "trackSlice")
             if name in item}
     book["label"] = prior["label"] if prior else automatic["label"]
     book["trackBoundaries"] = anchors
     book["pendingTracks"] = item["expectedTracks"] - len(anchors) + 1
     verified = len(fixed) - 1
+    hold = None
     for index, track in enumerate(tracks(book, root)):
         if index < verified:
             continue
@@ -138,11 +139,12 @@ def update_edition(root, item, body, rows):
             raise ValueError("The automatic track has a different transcript source")
         _, coverage, gap = align(track["paragraphs"], transcript)
         if coverage < .91 or gap > 50:
-            print(f"Held {edition}/{track['id']}: {coverage:.1%} alignment, {gap} longest unmatched run", flush=True)
+            hold = f"{track['id']}: {coverage:.1%} alignment, {gap} longest unmatched run"
+            print(f"Held {edition}/{hold}", flush=True)
             break
         verified += 1
     if verified <= len(fixed) - 1:
-        return
+        return hold
     book["trackBoundaries"] = anchors[:verified + 1]
     book["pendingTracks"] = item["expectedTracks"] - verified
     recipe["books"] = sorted([entry for entry in recipe["books"] if entry["number"] != number] + [book],
@@ -153,6 +155,7 @@ def update_edition(root, item, body, rows):
             raise ValueError("Automatic recording exceeds the count of unmapped tracks")
     save(destination, recipe)
     print(f"Automatically resolved {verified}/{item['expectedTracks']} tracks for {edition} book {number}", flush=True)
+    return hold
 
 
 def stage_item(root, item, image_id, preview, generate_only):
@@ -161,13 +164,15 @@ def stage_item(root, item, image_id, preview, generate_only):
     body = gutenberg_body(item["gutenberg"], root)
     print(f"{edition} book {item['number']}: exact edition and {len(playlist)} ordered audio tracks verified", flush=True)
     if preview:
-        return False
+        return False, None
     report = root / "research" / f"{edition}-book-{item['number']}-boundaries.json"
     rows = boundary_evidence(body, playlist, root, edition)
     save(report, rows)
-    update_edition(root, item, body, rows)
+    hold = update_edition(root, item, body, rows)
+    if hold:
+        return False, hold
     if generate_only:
-        return False
+        return False, None
     for track in playlist:
         folder = root / "work" / edition / track["id"]
         transcript = folder / "transcript.json"
@@ -175,26 +180,33 @@ def stage_item(root, item, image_id, preview, generate_only):
             continue
         retry_path = folder / "continuous-retry.json"
         retry = read(retry_path) if retry_path.exists() else {}
+        if retry.get("audio", track["audio"]) != track["audio"]:
+            retry = {}
         if retry.get("after",0) > time.time() or retry.get("attempts",0) >= 3:
             continue
         if shutil.disk_usage(root).free < MIN_FREE:
             print("Continuous queue paused below 20 GiB free.", flush=True)
-            return True
+            return False, "Paused below 20 GiB free"
         print(f"Transcribing {edition}/{track['id']} {track['title']}", flush=True)
         try:
             transcribe(root, edition, track, image_id)
         except (OSError, ValueError, URLError, SubprocessError) as error:
             tries = retry.get("attempts",0) + 1
-            save(retry_path, {"attempts":tries, "after":int(time.time())+900*tries, "reason":str(error)[:300]})
+            save(retry_path, {"attempts": tries, "after": int(time.time()) + 900 * tries,
+                              "reason": str(error)[:300], "audio": track["audio"]})
             print(f"Continuous track deferred after attempt {tries}.", flush=True)
+            return True, f"{track['id']} transcription failed: {str(error)[:300]}"
         else:
             retry_path.unlink(missing_ok=True)
             print(f"Transcript staged for boundary verification: {edition}/{track['id']}", flush=True)
             rows = boundary_evidence(body, playlist, root, edition)
             save(report, rows)
-            update_edition(root, item, body, rows)
-        return True
-    return False
+            try:
+                hold = update_edition(root, item, body, rows)
+            except ValueError as error:
+                hold = str(error)
+        return True, hold
+    return False, None
 
 
 def stage(root, preview, generate_only=False):
@@ -214,12 +226,14 @@ def stage(root, preview, generate_only=False):
 
     for item in prioritize(queue, inventory_for(root), assignment):
         try:
-            changed_audio = stage_item(root, item, image_id, preview, generate_only)
+            changed_audio, hold = stage_item(root, item, image_id, preview, generate_only)
         except (OSError, ValueError, URLError) as error:
             if preview:
                 raise
             print(f"Held {item['edition']} book {item['number']}: {error}", flush=True)
         else:
+            if hold:
+                print(f"Held {item['edition']} book {item['number']}: {hold}", flush=True)
             if changed_audio:
                 return
 
